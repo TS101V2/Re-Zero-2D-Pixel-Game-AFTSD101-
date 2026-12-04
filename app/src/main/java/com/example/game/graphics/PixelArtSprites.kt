@@ -1,5 +1,6 @@
 package com.example.game.graphics
 
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -13,8 +14,8 @@ import com.example.game.model.PlayableCharacterId
 import com.example.game.model.PropType
 
 /**
- * Cached facade serving HD 64x64 pixel-art tiles, 64x64 character sprites,
- * multi-tile buildings/fountains/trees/stalls, and 32x32 pixel item icons.
+ * Cached facade serving image-backed HD pixel-art sprites for trees, buildings,
+ * fountain, stalls, and characters/enemies (with procedural fallbacks for small props & tiles).
  */
 object PixelArtSprites {
 
@@ -23,6 +24,34 @@ object PixelArtSprites {
     private val tileCache = mutableMapOf<String, ImageBitmap>()
     private val propCache = mutableMapOf<String, ImageBitmap>()
     private val itemIconCache = mutableMapOf<String, ImageBitmap>()
+
+    fun init(resources: Resources) {
+        SpriteImageLoader.init(resources)
+    }
+
+    fun getPlayerSpriteImage(charId: PlayableCharacterId): SpriteImageLoader.LoadedSprite? =
+        SpriteImageLoader.getCharacterImage(charId.name)
+
+    fun getNpcSpriteImage(npcId: NpcId): SpriteImageLoader.LoadedSprite? {
+        val key = when (npcId) {
+            NpcId.TON, NpcId.CHIN, NpcId.KAN -> "THUG"
+            else -> npcId.name
+        }
+        return SpriteImageLoader.getCharacterImage(key)
+    }
+
+    fun getEnemySpriteImage(archetype: EnemyArchetype): SpriteImageLoader.LoadedSprite? {
+        val key = when (archetype) {
+            EnemyArchetype.ELSA_BOSS -> "ELSA"
+            EnemyArchetype.SLUM_BRUTE -> "SLUM_BRUTE"
+            EnemyArchetype.ALLEY_THUG -> "THUG"
+            EnemyArchetype.WOLGARM_PUP -> "WOLGARM_PUP"
+        }
+        return SpriteImageLoader.getCharacterImage(key)
+    }
+
+    fun getPropSpriteImage(type: PropType): SpriteImageLoader.LoadedSprite? =
+        SpriteImageLoader.getPropImage(type)
 
     fun getPlayerFrame(
         charId: PlayableCharacterId,

@@ -11,25 +11,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.engine.GameEngine
 import com.example.game.graphics.PixelArtSprites
+import com.example.game.graphics.SpriteImageLoader
 import com.example.game.graphics.WorldMaps
+import com.example.game.model.AnimState
+import com.example.game.model.Direction8
 import com.example.game.model.EnemyArchetype
+import com.example.game.model.NpcId
+import com.example.game.model.PlayableCharacterId
 import com.example.game.model.PropType
 import com.example.game.model.TimePhase
 import com.example.game.model.WeatherType
 import com.example.game.model.WorldProp
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -39,6 +49,8 @@ fun WorldCanvasView(
     engine: GameEngine,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    remember(context) { PixelArtSprites.init(context.resources); true }
     val frameTick by engine.frameTick.collectAsStateWithLifecycle()
     val hud by engine.hudState.collectAsStateWithLifecycle()
 
@@ -131,7 +143,7 @@ fun WorldCanvasView(
                     if (prop.type == PropType.DOOR_PORTAL) continue
                     val p = prop
                     renderList.add(RenderEntry(p.y) {
-                        drawSpriteProp(p, tileAnimFrame)
+                        drawSpriteProp(p, tileAnimFrame, engine.worldAnimTime)
                     })
                 }
 
@@ -140,20 +152,36 @@ fun WorldCanvasView(
                     val n = npc
                     renderList.add(RenderEntry(n.y) {
                         val frame = (n.animTime * 6f).toInt()
-                        val bmp = PixelArtSprites.getNpcFrame(n.id, n.facing, n.isMoving, frame)
-                        drawImage(
-                            image = bmp,
-                            dstOffset = IntOffset((n.x - 23f).toInt(), (n.y - 42f).toInt()),
-                            dstSize = IntSize(46, 46),
-                            filterQuality = FilterQuality.None
+                        val spriteImg = PixelArtSprites.getNpcSpriteImage(n.id)
+                        val fallbackBmp = if (spriteImg == null) PixelArtSprites.getNpcFrame(n.id, n.facing, n.isMoving, frame) else null
+                        val targetH = when (n.id) {
+                            NpcId.PUCK -> 28f
+                            NpcId.PLUM, NpcId.BEATRICE -> 40f
+                            NpcId.ROM -> 56f
+                            NpcId.REINHARD -> 50f
+                            else -> 48f
+                        }
+                        drawCharacterSprite(
+                            x = n.x,
+                            y = n.y,
+                            facing = n.facing,
+                            animState = if (n.isMoving) AnimState.WALK else AnimState.IDLE,
+                            animTime = n.animTime,
+                            attackProgress = 0f,
+                            isHurt = false,
+                            isBlocking = false,
+                            spriteImg = spriteImg,
+                            fallbackBitmap = fallbackBmp,
+                            targetHeight = targetH,
+                            isFloating = n.id == NpcId.PUCK
                         )
                         drawContext.canvas.nativeCanvas.save()
-                        drawContext.canvas.nativeCanvas.scale(0.35f, 0.35f, n.x, n.y - 43f)
+                        drawContext.canvas.nativeCanvas.scale(0.35f, 0.35f, n.x, n.y - targetH - 4f)
                         labelPaint.color = android.graphics.Color.argb(240, 248, 240, 255)
                         drawContext.canvas.nativeCanvas.drawText(
                             n.id.effectiveDisplayName(hud.emiliaNameKnown),
                             n.x,
-                            n.y - 43f,
+                            n.y - targetH - 4f,
                             labelPaint
                         )
                         drawContext.canvas.nativeCanvas.restore()
@@ -166,25 +194,41 @@ fun WorldCanvasView(
                     renderList.add(RenderEntry(e.y) {
                         val isWindup = e.attackWindup > 0f
                         val frame = if (isWindup) (e.animTime * 11f).toInt() else (e.animTime * 7f).toInt()
-                        val bmp = PixelArtSprites.getEnemyFrame(
-                            e.archetype,
-                            e.facing,
-                            e.hurtTimer > 0f,
-                            isWindup,
-                            frame
-                        )
-                        drawImage(
-                            image = bmp,
-                            dstOffset = IntOffset((e.x - 23f).toInt(), (e.y - 42f).toInt()),
-                            dstSize = IntSize(46, 46),
-                            filterQuality = FilterQuality.None
+                        val eState = when {
+                            e.hurtTimer > 0f -> AnimState.HURT
+                            isWindup -> AnimState.ATTACK
+                            else -> AnimState.WALK
+                        }
+                        val atkProg = if (isWindup) (1f - (e.attackWindup / 0.45f).coerceIn(0f, 1f)) else 0f
+                        val spriteImg = PixelArtSprites.getEnemySpriteImage(e.archetype)
+                        val fallbackBmp = if (spriteImg == null) {
+                            PixelArtSprites.getEnemyFrame(e.archetype, e.facing, e.hurtTimer > 0f, isWindup, frame)
+                        } else null
+                        val targetH = when (e.archetype) {
+                            EnemyArchetype.WOLGARM_PUP -> 44f
+                            EnemyArchetype.SLUM_BRUTE -> 54f
+                            else -> 48f
+                        }
+                        drawCharacterSprite(
+                            x = e.x,
+                            y = e.y,
+                            facing = e.facing,
+                            animState = eState,
+                            animTime = e.animTime,
+                            attackProgress = atkProg,
+                            isHurt = e.hurtTimer > 0f,
+                            isBlocking = false,
+                            spriteImg = spriteImg,
+                            fallbackBitmap = fallbackBmp,
+                            targetHeight = targetH
                         )
                         if (e.hp < e.maxHp || e.archetype == EnemyArchetype.ELSA_BOSS) {
                             val ratio = (e.hp.toFloat() / e.maxHp).coerceIn(0f, 1f)
-                            drawRect(Color(0xCC140E1C), Offset(e.x - 14f, e.y - 46f), Size(28f, 3.5f))
+                            val barY = e.y - targetH - 4f
+                            drawRect(Color(0xCC140E1C), Offset(e.x - 14f, barY), Size(28f, 3.5f))
                             drawRect(
                                 if (e.archetype == EnemyArchetype.ELSA_BOSS) Color(0xFFA855F7) else Color(0xFFE0485A),
-                                Offset(e.x - 14f, e.y - 46f),
+                                Offset(e.x - 14f, barY),
                                 Size(28f * ratio, 3.5f)
                             )
                         }
@@ -193,38 +237,31 @@ fun WorldCanvasView(
 
                 val p = engine.player
                 renderList.add(RenderEntry(p.y) {
-                    val frame = if (p.animState == com.example.game.model.AnimState.ATTACK) {
-                        val progress = 1f - (p.attackAnimTimer / 0.28f).coerceIn(0f, 1f)
-                        (progress * 3.99f).toInt().coerceIn(0, 3)
+                    val atkProg = if (p.animState == AnimState.ATTACK) {
+                        1f - (p.attackAnimTimer / 0.28f).coerceIn(0f, 1f)
+                    } else 0f
+                    val frame = if (p.animState == AnimState.ATTACK) {
+                        (atkProg * 3.99f).toInt().coerceIn(0, 3)
                     } else {
                         (p.animTime * 8f).toInt()
                     }
-                    val bmp = PixelArtSprites.getPlayerFrame(p.activeCharacter, p.facing, p.animState, frame)
-                    if (p.animState == com.example.game.model.AnimState.DODGE) {
-                        drawImage(
-                            image = bmp,
-                            dstOffset = IntOffset(
-                                (p.x - 23f - p.facing.dx * 8f).toInt(),
-                                (p.y - 42f - p.facing.dy * 8f).toInt()
-                            ),
-                            dstSize = IntSize(46, 46),
-                            alpha = 0.34f,
-                            filterQuality = FilterQuality.None
-                        )
-                    }
-                    if (p.isBlocking) {
-                        drawCircle(
-                            color = Color(0x777BE3FF),
-                            radius = 22f,
-                            center = Offset(p.x, p.y - 16f),
-                            style = Stroke(width = 2.4f)
-                        )
-                    }
-                    drawImage(
-                        image = bmp,
-                        dstOffset = IntOffset((p.x - 23f).toInt(), (p.y - 42f).toInt()),
-                        dstSize = IntSize(46, 46),
-                        filterQuality = FilterQuality.None
+                    val spriteImg = PixelArtSprites.getPlayerSpriteImage(p.activeCharacter)
+                    val fallbackBmp = if (spriteImg == null) {
+                        PixelArtSprites.getPlayerFrame(p.activeCharacter, p.facing, p.animState, frame)
+                    } else null
+                    val targetH = if (p.activeCharacter == PlayableCharacterId.BEATRICE) 42f else 48f
+                    drawCharacterSprite(
+                        x = p.x,
+                        y = p.y,
+                        facing = p.facing,
+                        animState = p.animState,
+                        animTime = p.animTime,
+                        attackProgress = atkProg,
+                        isHurt = p.hurtTimer > 0f,
+                        isBlocking = p.isBlocking,
+                        spriteImg = spriteImg,
+                        fallbackBitmap = fallbackBmp,
+                        targetHeight = targetH
                     )
                 })
 
@@ -461,20 +498,208 @@ private fun DrawScope.drawPortalMarker(prop: WorldProp, animTime: Float) {
     )
 }
 
-private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int) {
-    val bmp = PixelArtSprites.getPropSprite(prop.type, prop.opened, animFrame)
-    val (w, h, offX, offY) = when (prop.type) {
-        PropType.BUILDING_RED_INN, PropType.BUILDING_BLUE_SHOP, PropType.BUILDING_MANOR ->
-            QuadSize(204, 178, 102f, 162f)
-        PropType.FOUNTAIN_PLAZA ->
-            QuadSize(144, 144, 72f, 104f)
-        PropType.TREE_LUSH ->
-            QuadSize(92, 116, 46f, 104f)
-        PropType.STALL_ABBLE, PropType.STALL_POTION ->
-            QuadSize(84, 64, 42f, 54f)
-        else ->
-            QuadSize(38, 38, 19f, 30f)
+private fun DrawScope.drawCharacterSprite(
+    x: Float,
+    y: Float,
+    facing: Direction8,
+    animState: AnimState,
+    animTime: Float,
+    attackProgress: Float,
+    isHurt: Boolean,
+    isBlocking: Boolean,
+    spriteImg: SpriteImageLoader.LoadedSprite?,
+    fallbackBitmap: ImageBitmap?,
+    targetHeight: Float,
+    isFloating: Boolean = false
+) {
+    // 1. Grounded elliptical shadow
+    val shadowW = if (animState == AnimState.DODGE) targetHeight * 0.42f else targetHeight * 0.56f
+    drawOval(
+        color = Color(0x66080510),
+        topLeft = Offset(x - shadowW / 2f, y - 4f),
+        size = Size(shadowW, 8.5f)
+    )
+
+    if (spriteImg == null) {
+        if (fallbackBitmap != null) {
+            drawImage(
+                image = fallbackBitmap,
+                dstOffset = IntOffset((x - 23f).toInt(), (y - 42f).toInt()),
+                dstSize = IntSize(46, 46),
+                filterQuality = FilterQuality.None
+            )
+        }
+        return
     }
+
+    val aspect = spriteImg.widthPx.toFloat() / spriteImg.heightPx.coerceAtLeast(1).toFloat()
+    val drawW = targetHeight * aspect
+    val wantsRight = when {
+        facing.dx > 0.1f -> true
+        facing.dx < -0.1f -> false
+        else -> spriteImg.defaultFacesRight
+    }
+    val mirrorX = wantsRight != spriteImg.defaultFacesRight
+
+    var offsetX = 0f
+    var offsetY = if (isFloating) -4f - 2.5f * sin(animTime * 4.5f) else 0f
+    var scaleX = 1f
+    var scaleY = 1f
+    var tiltDeg = 0f
+
+    when (animState) {
+        AnimState.IDLE -> {
+            val breath = sin(animTime * 3.8f)
+            scaleY = 1f + 0.025f * breath
+            scaleX = 1f - 0.015f * breath
+        }
+        AnimState.WALK, AnimState.RUN -> {
+            val freq = if (animState == AnimState.RUN) 16f else 10.5f
+            val hop = abs(sin(animTime * freq))
+            offsetY -= hop * (if (animState == AnimState.RUN) 4.2f else 2.6f)
+            tiltDeg = sin(animTime * freq) * (if (animState == AnimState.RUN) 5.5f else 3.2f)
+            if (animState == AnimState.RUN && hop < 0.35f) {
+                drawCircle(
+                    color = Color(0x55E8DFC8),
+                    radius = 3.2f,
+                    center = Offset(x - facing.dx * 8f, y - 1f)
+                )
+            }
+        }
+        AnimState.ATTACK -> {
+            val lunge = when {
+                attackProgress < 0.22f -> -3.5f
+                attackProgress < 0.58f -> 8.5f
+                attackProgress < 0.84f -> 5.0f
+                else -> 1.5f
+            }
+            val leanDir = if (wantsRight) 1f else -1f
+            tiltDeg = when {
+                attackProgress < 0.22f -> -7f * leanDir
+                attackProgress < 0.58f -> 9.5f * leanDir
+                attackProgress < 0.84f -> 4.5f * leanDir
+                else -> 0f
+            }
+            offsetX += facing.dx * lunge
+            offsetY += facing.dy * lunge - 2f
+            scaleX = 1.05f
+            scaleY = 1.04f
+        }
+        AnimState.DODGE -> {
+            val leanDir = if (wantsRight) 1f else -1f
+            tiltDeg = 12f * leanDir
+            offsetY -= 2.5f
+            // Translucent speed afterimage
+            withTransform({
+                translate(x - facing.dx * 9f, y - facing.dy * 9f + offsetY)
+                scale(if (mirrorX) -1f else 1f, 1f, pivot = Offset.Zero)
+                rotate(tiltDeg, pivot = Offset(0f, -targetHeight * 0.45f))
+            }) {
+                drawImage(
+                    image = spriteImg.bitmap,
+                    dstOffset = IntOffset((-drawW / 2f).toInt(), (-targetHeight).toInt()),
+                    dstSize = IntSize(drawW.toInt(), targetHeight.toInt()),
+                    alpha = 0.35f,
+                    colorFilter = ColorFilter.tint(Color(0x997BE3FF), BlendMode.SrcAtop),
+                    filterQuality = FilterQuality.None
+                )
+            }
+        }
+        AnimState.HURT, AnimState.DEAD -> {
+            offsetX += if (((animTime * 40f).toInt() % 2) == 0) -2.2f else 2.2f
+            tiltDeg = if (wantsRight) -9f else 9f
+        }
+        AnimState.INTERACT -> {
+            val nod = sin(animTime * 8f)
+            offsetY -= abs(nod) * 1.5f
+            tiltDeg = if (wantsRight) 4f else -4f
+        }
+    }
+
+    if (isBlocking) {
+        drawCircle(
+            color = Color(0x777BE3FF),
+            radius = targetHeight * 0.48f,
+            center = Offset(x, y - targetHeight * 0.45f),
+            style = Stroke(width = 2.4f)
+        )
+    }
+
+    val hurtFilter = if (isHurt) ColorFilter.tint(Color(0x88FF3850), BlendMode.SrcAtop) else null
+
+    withTransform({
+        translate(x + offsetX, y + offsetY)
+        scale(if (mirrorX) -scaleX else scaleX, scaleY, pivot = Offset.Zero)
+        rotate(tiltDeg, pivot = Offset(0f, -targetHeight * 0.45f))
+    }) {
+        drawImage(
+            image = spriteImg.bitmap,
+            dstOffset = IntOffset((-drawW / 2f).toInt(), (-targetHeight).toInt()),
+            dstSize = IntSize(drawW.toInt(), targetHeight.toInt()),
+            colorFilter = hurtFilter,
+            filterQuality = FilterQuality.None
+        )
+    }
+}
+
+private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimTime: Float) {
+    val spriteImg = PixelArtSprites.getPropSpriteImage(prop.type)
+    if (spriteImg != null) {
+        val aspect = spriteImg.widthPx.toFloat() / spriteImg.heightPx.coerceAtLeast(1).toFloat()
+        val (targetH, ySink) = when (prop.type) {
+            PropType.BUILDING_RED_INN, PropType.BUILDING_BLUE_SHOP -> 190f to 14f
+            PropType.BUILDING_MANOR -> 208f to 14f
+            PropType.FOUNTAIN_PLAZA -> 144f to 36f
+            PropType.TREE_LUSH -> 132f to 14f
+            PropType.STALL_ABBLE, PropType.STALL_POTION -> 76f to 12f
+            else -> 40f to 6f
+        }
+        val drawW = targetH * aspect
+        val shadowW = drawW * 0.72f
+        val shadowH = if (prop.type == PropType.TREE_LUSH) 16f else 18f
+        drawOval(
+            color = Color(0x4D080510),
+            topLeft = Offset(prop.x - shadowW / 2f, prop.y - shadowH / 2f + 4f),
+            size = Size(shadowW, shadowH)
+        )
+
+        val swayDeg = if (prop.type == PropType.TREE_LUSH) {
+            sin(worldAnimTime * 1.8f + prop.x * 0.05f) * 1.15f
+        } else 0f
+
+        val tint = if (prop.type == PropType.STALL_POTION) {
+            ColorFilter.tint(Color(0x2236D6E8), BlendMode.SrcAtop)
+        } else null
+
+        withTransform({
+            rotate(swayDeg, pivot = Offset(prop.x, prop.y))
+        }) {
+            drawImage(
+                image = spriteImg.bitmap,
+                dstOffset = IntOffset((prop.x - drawW / 2f).toInt(), (prop.y - targetH + ySink).toInt()),
+                dstSize = IntSize(drawW.toInt(), targetH.toInt()),
+                colorFilter = tint,
+                filterQuality = FilterQuality.None
+            )
+        }
+
+        // Animated water sparkle overlay on the Plaza Fountain
+        if (prop.type == PropType.FOUNTAIN_PLAZA) {
+            for (i in 0 until 4) {
+                val a = worldAnimTime * 2.4f + i * 1.57f
+                val pulse = 0.4f + 0.6f * abs(sin(a * 1.5f))
+                drawCircle(
+                    color = Color(0xFFD6FAFF).copy(alpha = pulse * 0.75f),
+                    radius = 2.1f,
+                    center = Offset(prop.x + cos(a) * 26f, prop.y - 32f + sin(a) * 10f)
+                )
+            }
+        }
+        return
+    }
+
+    val bmp = PixelArtSprites.getPropSprite(prop.type, prop.opened, animFrame)
+    val (w, h, offX, offY) = QuadSize(38, 38, 19f, 30f)
     drawImage(
         image = bmp,
         dstOffset = IntOffset((prop.x - offX).toInt(), (prop.y - offY).toInt()),

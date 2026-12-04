@@ -289,15 +289,26 @@ private fun CharacterBustPortrait(
                     alignment = Alignment.TopCenter
                 )
             } else {
-                val bmp = remember(npcId) {
-                    PixelArtSprites.getPixelPortrait(npcId ?: NpcId.GUARD)
-                }
-                androidx.compose.foundation.Canvas(modifier = Modifier.size(108.dp)) {
-                    drawImage(
-                        image = bmp,
-                        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                val spritePortrait = remember(npcId) { npcId?.let { PixelArtSprites.getNpcSpriteImage(it) } }
+                if (spritePortrait != null) {
+                    Image(
+                        bitmap = spritePortrait.bitmap,
+                        contentDescription = npcId?.effectiveDisplayName(emiliaNameKnown) ?: "NPC",
+                        modifier = Modifier.size(width = 108.dp, height = 118.dp),
+                        contentScale = ContentScale.Fit,
                         filterQuality = FilterQuality.None
                     )
+                } else {
+                    val bmp = remember(npcId) {
+                        PixelArtSprites.getPixelPortrait(npcId ?: NpcId.GUARD)
+                    }
+                    androidx.compose.foundation.Canvas(modifier = Modifier.size(108.dp)) {
+                        drawImage(
+                            image = bmp,
+                            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                            filterQuality = FilterQuality.None
+                        )
+                    }
                 }
             }
         }

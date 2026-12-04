@@ -150,4 +150,36 @@ class ExampleUnitTest {
     assertEquals(1, reveal.slides.size)
     assertEquals("emilia_name_known", reveal.onFinishMemoryFlag)
   }
+
+  @Test
+  fun spriteImageLoader_coversTreesBuildingsAndAllCharacters() {
+    val loader = com.example.game.graphics.SpriteImageLoader
+    assertTrue(loader.hasImageProp(com.example.game.model.PropType.TREE_LUSH))
+    assertTrue(loader.hasImageProp(com.example.game.model.PropType.BUILDING_RED_INN))
+    assertTrue(loader.hasImageProp(com.example.game.model.PropType.BUILDING_BLUE_SHOP))
+    assertTrue(loader.hasImageProp(com.example.game.model.PropType.BUILDING_MANOR))
+    assertTrue(loader.hasImageProp(com.example.game.model.PropType.FOUNTAIN_PLAZA))
+    assertTrue(loader.hasImageProp(com.example.game.model.PropType.STALL_ABBLE))
+    assertTrue(loader.hasImageProp(com.example.game.model.PropType.STALL_POTION))
+
+    for (id in PlayableCharacterId.entries) {
+      assertTrue("Missing image sprite for $id", loader.hasCharacterImage(id.name))
+    }
+    for (id in NpcId.entries) {
+      val key = when (id) {
+        NpcId.TON, NpcId.CHIN, NpcId.KAN -> "THUG"
+        else -> id.name
+      }
+      assertTrue("Missing image sprite for NPC $id", loader.hasCharacterImage(key))
+    }
+    for (arch in com.example.game.model.EnemyArchetype.entries) {
+      val key = when (arch) {
+        com.example.game.model.EnemyArchetype.ELSA_BOSS -> "ELSA"
+        com.example.game.model.EnemyArchetype.SLUM_BRUTE -> "SLUM_BRUTE"
+        com.example.game.model.EnemyArchetype.ALLEY_THUG -> "THUG"
+        com.example.game.model.EnemyArchetype.WOLGARM_PUP -> "WOLGARM_PUP"
+      }
+      assertTrue("Missing image sprite for Enemy $arch", loader.hasCharacterImage(key))
+    }
+  }
 }

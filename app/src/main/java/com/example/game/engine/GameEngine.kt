@@ -110,6 +110,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     private var hasAnySaveCache: Boolean = false
 
     init {
+        com.example.game.graphics.PixelArtSprites.init(application.resources)
         viewModelScope.launch {
             settings.collect { s ->
                 audio.musicEnabled = s.musicEnabled
