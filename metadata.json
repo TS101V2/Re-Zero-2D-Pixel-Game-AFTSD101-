@@ -1,0 +1,6 @@
+{
+  "name": "Re:Zero RPG",
+  "description": "2D pixel-art open-world Re:Zero action RPG featuring Lugunica & Roswaal Domain exploration, real-time combat, branching dialogue, and Return by Death.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

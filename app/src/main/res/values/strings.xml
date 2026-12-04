@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Re:Zero RPG</string>
+    <string name="game_title">Re:Zero</string>
+    <string name="game_subtitle">The Returning World</string>
+    <string name="btn_start_game">Start Journey</string>
+    <string name="btn_continue">Continue</string>
+    <string name="btn_load_save">Save / Load</string>
+    <string name="btn_settings">Settings</string>
+    <string name="btn_credits">Credits</string>
+    <string name="rbd_title">RETURN BY DEATH</string>
+    <string name="rbd_subtitle">The threads of fate rewind in darkness...</string>
+    <string name="rbd_continue">Awaken in the Plaza</string>
+</resources>

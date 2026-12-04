@@ -1,0 +1,144 @@
+package com.example.game.graphics
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.example.game.model.AnimState
+import com.example.game.model.Direction8
+import com.example.game.model.EnemyArchetype
+import com.example.game.model.NpcId
+import com.example.game.model.PlayableCharacterId
+import com.example.game.model.PropType
+
+/**
+ * Cached facade serving HD 64x64 pixel-art tiles, 64x64 character sprites,
+ * multi-tile buildings/fountains/trees/stalls, and 32x32 pixel item icons.
+ */
+object PixelArtSprites {
+
+    private val spriteCache = mutableMapOf<String, ImageBitmap>()
+    private val portraitCache = mutableMapOf<NpcId, ImageBitmap>()
+    private val tileCache = mutableMapOf<String, ImageBitmap>()
+    private val propCache = mutableMapOf<String, ImageBitmap>()
+    private val itemIconCache = mutableMapOf<String, ImageBitmap>()
+
+    fun getPlayerFrame(
+        charId: PlayableCharacterId,
+        facing: Direction8,
+        animState: AnimState,
+        frameIndex: Int
+    ): ImageBitmap {
+        val key = "P64_${charId.name}_${facing.name}_${animState.name}_${frameIndex % 4}"
+        return spriteCache.getOrPut(key) {
+            val spec = HdPixelCharacterSprites.specFor(charId.name)
+            HdPixelCharacterSprites.renderCharacter64(spec, facing, animState, frameIndex % 4).asImageBitmap()
+        }
+    }
+
+    fun getNpcFrame(
+        npcId: NpcId,
+        facing: Direction8,
+        isMoving: Boolean,
+        frameIndex: Int
+    ): ImageBitmap {
+        val pKey = when (npcId) {
+            NpcId.TON, NpcId.CHIN, NpcId.KAN -> "THUG"
+            else -> npcId.name
+        }
+        val state = if (isMoving) AnimState.WALK else AnimState.IDLE
+        val key = "NPC64_${pKey}_${facing.name}_${state.name}_${frameIndex % 4}"
+        return spriteCache.getOrPut(key) {
+            val spec = HdPixelCharacterSprites.specFor(pKey)
+            HdPixelCharacterSprites.renderCharacter64(spec, facing, state, frameIndex % 4).asImageBitmap()
+        }
+    }
+
+    fun getEnemyFrame(
+        archetype: EnemyArchetype,
+        facing: Direction8,
+        isHurt: Boolean,
+        isAttacking: Boolean,
+        frameIndex: Int
+    ): ImageBitmap {
+        val state = when {
+            isHurt -> AnimState.HURT
+            isAttacking -> AnimState.ATTACK
+            else -> AnimState.WALK
+        }
+        val key = "EN64_${archetype.name}_${facing.name}_${state.name}_${frameIndex % 4}"
+        return spriteCache.getOrPut(key) {
+            when (archetype) {
+                EnemyArchetype.WOLGARM_PUP -> HdPixelCharacterSprites.renderWolgarm64(facing, state, frameIndex % 4)
+                EnemyArchetype.ELSA_BOSS -> HdPixelCharacterSprites.renderCharacter64(
+                    HdPixelCharacterSprites.specFor("ELSA"), facing, state, frameIndex % 4
+                )
+                EnemyArchetype.SLUM_BRUTE -> HdPixelCharacterSprites.renderCharacter64(
+                    HdPixelCharacterSprites.specFor("THUG").copy(isGiant = true, outfit1 = 0xFF45232E.toInt()),
+                    facing, state, frameIndex % 4
+                )
+                EnemyArchetype.ALLEY_THUG -> HdPixelCharacterSprites.renderCharacter64(
+                    HdPixelCharacterSprites.specFor("THUG"), facing, state, frameIndex % 4
+                )
+            }.asImageBitmap()
+        }
+    }
+
+    fun getPixelPortrait(npcId: NpcId): ImageBitmap {
+        return portraitCache.getOrPut(npcId) {
+            val pKey = when (npcId) {
+                NpcId.TON, NpcId.CHIN, NpcId.KAN -> "THUG"
+                else -> npcId.name
+            }
+            val spec = HdPixelCharacterSprites.specFor(pKey)
+            renderPortraitBitmap(spec, npcId).asImageBitmap()
+        }
+    }
+
+    fun getTile(tileId: String, animFrame: Int = 0, variant: Int = 0): ImageBitmap {
+        val f = if (tileId == "water" || tileId == "flowers") animFrame % 4 else 0
+        val v = variant % 3
+        val key = "T64_${tileId}_${f}_$v"
+        return tileCache.getOrPut(key) {
+            HdPixelTiles.renderTile64(tileId, f, v).asImageBitmap()
+        }
+    }
+
+    fun getPropSprite(type: PropType, opened: Boolean = false, animFrame: Int = 0): ImageBitmap {
+        val animated = type == PropType.FOUNTAIN_PLAZA || type == PropType.CAMPFIRE ||
+            type == PropType.TORCH || type == PropType.LANTERN || type == PropType.SAVE_CRYSTAL
+        val f = if (animated) animFrame % 4 else 0
+        val key = "PROP64_${type.name}_${opened}_$f"
+        return propCache.getOrPut(key) {
+            HdPixelTiles.renderPropBitmap(type, opened, f).asImageBitmap()
+        }
+    }
+
+    fun getItemIcon(itemId: String): ImageBitmap {
+        return itemIconCache.getOrPut(itemId) {
+            HdPixelTiles.renderItemIcon32(itemId).asImageBitmap()
+        }
+    }
+
+    private fun renderPortraitBitmap(spec: HdPixelCharacterSprites.Spec, npcId: NpcId): Bitmap {
+        val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint().apply { isAntiAlias = false }
+        p.color = 0xFF0E1B42.toInt()
+        c.drawRect(0f, 0f, 64f, 64f, p)
+        val sprite = HdPixelCharacterSprites.renderCharacter64(spec, Direction8.S, AnimState.IDLE, 0)
+        // Zoom upper bust into portrait frame cleanly
+        c.drawBitmap(
+            sprite,
+            android.graphics.Rect(14, 6, 50, 42),
+            android.graphics.Rect(4, 4, 60, 60),
+            p
+        )
+        if (npcId == NpcId.PUCK) {
+            p.color = 0x447BE3FF
+            c.drawRect(4f, 4f, 60f, 60f, p)
+        }
+        return bmp
+    }
+}

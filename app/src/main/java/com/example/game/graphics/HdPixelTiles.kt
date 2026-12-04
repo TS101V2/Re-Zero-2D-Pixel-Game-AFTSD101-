@@ -1,0 +1,706 @@
+package com.example.game.graphics
+
+import android.graphics.Bitmap
+import com.example.game.model.PropType
+import kotlin.math.abs
+
+/**
+ * Generates high-resolution 64x64 terrain tiles & props, 128x96 striped market stalls,
+ * 192x192 stone plaza fountains, 128x160 lush trees, and 256x224 multi-story fantasy buildings
+ * inspired by crisp 16-bit HD RPG pixel art.
+ */
+object HdPixelTiles {
+
+    private const val INK = 0xFF1A1421.toInt()
+
+    fun renderTile64(tileId: String, animFrame: Int, variant: Int): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        when (tileId) {
+            "grass" -> drawGrass64(pb, variant)
+            "flowers" -> drawFlowers64(pb, animFrame, variant)
+            "cobble" -> drawCobble64(pb, variant)
+            "plaza_gold" -> drawPlazaGold64(pb, variant)
+            "dirt" -> drawDirt64(pb, variant)
+            "wood_floor" -> drawWoodFloor64(pb)
+            "cellar_stone" -> drawCellarStone64(pb, variant)
+            "water" -> drawWater64(pb, animFrame)
+            "bridge" -> drawBridge64(pb)
+            "wall_brick" -> drawWallBrick64(pb)
+            "wall_timber" -> drawWallTimber64(pb)
+            "roof_red" -> drawRoof64(pb, isRed = true)
+            "roof_blue" -> drawRoof64(pb, isRed = false)
+            "hedge" -> drawHedge64(pb)
+            "tree" -> {
+                drawGrass64(pb, variant)
+                drawTreeCanopy64(pb)
+            }
+            "fountain" -> drawPlazaGold64(pb, variant)
+            else -> drawCobble64(pb, variant)
+        }
+        return pb.toBitmap()
+    }
+
+    private fun drawGrass64(pb: PixelBuffer, variant: Int) {
+        pb.rectDither(0, 0, 64, 64, 0xFF3E7843.toInt(), 0xFF47864A.toInt(), density = 1)
+        val tufts = listOf(8 to 10, 28 to 18, 46 to 8, 16 to 40, 38 to 46, 54 to 34, 24 to 56)
+        tufts.forEachIndexed { idx, (tx, ty) ->
+            val ox = (tx + variant * 5) % 58
+            val oy = (ty + idx * 3) % 58
+            pb.px(ox, oy + 2, 0xFF28522E.toInt())
+            pb.px(ox + 1, oy + 1, 0xFF5FA85E.toInt())
+            pb.px(ox + 2, oy, 0xFF7EC973.toInt())
+            pb.px(ox + 3, oy + 2, 0xFF28522E.toInt())
+            pb.px(ox + 4, oy + 1, 0xFF6BB566.toInt())
+        }
+    }
+
+    private fun drawFlowers64(pb: PixelBuffer, animFrame: Int, variant: Int) {
+        drawGrass64(pb, variant)
+        val sway = if (animFrame % 2 == 1) 1 else 0
+        val spots = listOf(
+            Triple(14, 16, 0xFFFFD166.toInt()),
+            Triple(36, 12, 0xFFFF7A9E.toInt()),
+            Triple(22, 42, 0xFF9BE3FF.toInt()),
+            Triple(48, 38, 0xFFFFD166.toInt()),
+            Triple(10, 52, 0xFFFF9EC4.toInt()),
+            Triple(50, 54, 0xFFFFFFFF.toInt())
+        )
+        for ((fx, fy, petal) in spots) {
+            pb.rect(fx - 2, fy + 2, 5, 4, 0xFF28522E.toInt())
+            pb.rect(fx - 1, fy + 1, 3, 2, 0xFF4F9950.toInt())
+            pb.px(fx + sway, fy - 2, petal)
+            pb.px(fx - 1 + sway, fy - 1, petal)
+            pb.px(fx + 1 + sway, fy - 1, petal)
+            pb.px(fx + sway, fy, petal)
+            pb.px(fx + sway, fy - 1, 0xFFFFF4B8.toInt())
+        }
+    }
+
+    private fun drawCobble64(pb: PixelBuffer, variant: Int) {
+        pb.rect(0, 0, 64, 64, 0xFF3E3847.toInt())
+        val baseStones = listOf(
+            intArrayOf(1, 1, 19, 14, 0),
+            intArrayOf(21, 1, 22, 15, 1),
+            intArrayOf(44, 1, 19, 14, 2),
+            intArrayOf(1, 16, 14, 15, 2),
+            intArrayOf(16, 17, 23, 14, 0),
+            intArrayOf(40, 16, 23, 15, 1),
+            intArrayOf(1, 32, 22, 15, 1),
+            intArrayOf(24, 32, 19, 15, 2),
+            intArrayOf(44, 32, 19, 14, 0),
+            intArrayOf(1, 48, 16, 15, 0),
+            intArrayOf(18, 48, 25, 15, 1),
+            intArrayOf(44, 47, 19, 16, 2)
+        )
+        val tones = arrayOf(
+            intArrayOf(0xFF8C7E77.toInt(), 0xFFB09E8E.toInt(), 0xFF6B605D.toInt(), 0xFF4D444A.toInt()),
+            intArrayOf(0xFF7D7480.toInt(), 0xFFA196A3.toInt(), 0xFF5D5663.toInt(), 0xFF443E4B.toInt()),
+            intArrayOf(0xFF968576.toInt(), 0xFFBA9E84.toInt(), 0xFF736258.toInt(), 0xFF524441.toInt())
+        )
+        baseStones.forEachIndexed { idx, s ->
+            val pal = tones[(s[4] + variant + idx) % tones.size]
+            pb.roundedStone(s[0], s[1], s[2], s[3], pal[0], pal[1], pal[2], pal[3])
+            pb.px(s[0] + 4, s[1] + 4, pal[1])
+            pb.px(s[0] + s[2] - 5, s[1] + s[3] - 5, pal[2])
+        }
+        if (variant == 1) {
+            pb.rect(14, 30, 4, 3, 0xFF3E6E42.toInt())
+            pb.px(15, 30, 0xFF63A864.toInt())
+        } else if (variant == 2) {
+            pb.rect(42, 14, 3, 3, 0xFF437044.toInt())
+        }
+    }
+
+    private fun drawPlazaGold64(pb: PixelBuffer, variant: Int) {
+        pb.rect(0, 0, 64, 64, 0xFF4A4052.toInt())
+        pb.roundedStone(2, 2, 28, 28, 0xFF9E929B.toInt(), 0xFFC7B9B7.toInt(), 0xFF7A6F7D.toInt(), 0xFF554B59.toInt())
+        pb.roundedStone(34, 2, 28, 28, 0xFF968B96.toInt(), 0xFFBFB0B0.toInt(), 0xFF736878.toInt(), 0xFF554B59.toInt())
+        pb.roundedStone(2, 34, 28, 28, 0xFF968B96.toInt(), 0xFFBFB0B0.toInt(), 0xFF736878.toInt(), 0xFF554B59.toInt())
+        pb.roundedStone(34, 34, 28, 28, 0xFF9E929B.toInt(), 0xFFC7B9B7.toInt(), 0xFF7A6F7D.toInt(), 0xFF554B59.toInt())
+        val cx = 32
+        val cy = 32
+        for (d in -6..6) {
+            val w = 6 - abs(d)
+            for (x in -w..w) {
+                val col = if (abs(x) == w || abs(d) == 6) 0xFFE9C46A.toInt() else 0xFFD4A348.toInt()
+                pb.px(cx + x, cy + d, col)
+            }
+        }
+        if (variant == 0) {
+            pb.px(15, 15, 0xFFE9C46A.toInt())
+            pb.px(47, 47, 0xFFE9C46A.toInt())
+        }
+    }
+
+    private fun drawDirt64(pb: PixelBuffer, variant: Int) {
+        pb.rectDither(0, 0, 64, 64, 0xFF7D5C40.toInt(), 0xFF8C694A.toInt(), density = 2)
+        val pebbles = listOf(10 to 14, 34 to 8, 52 to 24, 18 to 44, 42 to 50)
+        pebbles.forEachIndexed { idx, (pxPos, py) ->
+            val x = (pxPos + variant * 6) % 56
+            pb.roundedStone(x, py, 6, 4, 0xFF9E7B5B.toInt(), 0xFFB8926E.toInt(), 0xFF664831.toInt(), 0xFF4F3523.toInt())
+            if (idx % 2 == 0) pb.px(x + 8, py + 6, 0xFF593D28.toInt())
+        }
+    }
+
+    private fun drawWoodFloor64(pb: PixelBuffer) {
+        pb.rect(0, 0, 64, 64, 0xFF4A2E1B.toInt())
+        for (row in 0 until 4) {
+            val y = row * 16
+            pb.rect(0, y + 1, 64, 14, if (row % 2 == 0) 0xFF7D5233.toInt() else 0xFF734A2D.toInt())
+            pb.rect(0, y + 1, 64, 2, 0xFF966642.toInt())
+            pb.rect(0, y + 13, 64, 2, 0xFF5E3B22.toInt())
+            val seamX = if (row % 2 == 0) 28 else 48
+            pb.rect(seamX, y, 2, 16, 0xFF3D2414.toInt())
+            pb.rect(8, y + 6, 14, 1, 0xFF633E24.toInt())
+            pb.rect(36, y + 9, 16, 1, 0xFF633E24.toInt())
+            pb.px(seamX - 3, y + 4, 0xFF2B190D.toInt())
+            pb.px(seamX + 4, y + 11, 0xFF2B190D.toInt())
+        }
+    }
+
+    private fun drawCellarStone64(pb: PixelBuffer, variant: Int) {
+        pb.rect(0, 0, 64, 64, 0xFF1F1A29.toInt())
+        pb.roundedStone(2, 2, 29, 29, 0xFF3A324A.toInt(), 0xFF4D4361.toInt(), 0xFF2B2438.toInt(), 0xFF1C1724.toInt())
+        pb.roundedStone(33, 2, 29, 29, 0xFF352D45.toInt(), 0xFF473E59.toInt(), 0xFF272133.toInt(), 0xFF1C1724.toInt())
+        pb.roundedStone(2, 33, 29, 29, 0xFF352D45.toInt(), 0xFF473E59.toInt(), 0xFF272133.toInt(), 0xFF1C1724.toInt())
+        pb.roundedStone(33, 33, 29, 29, 0xFF3D344F.toInt(), 0xFF524766.toInt(), 0xFF2E273D.toInt(), 0xFF1C1724.toInt())
+        if (variant == 1) pb.rect(28, 28, 6, 4, 0xFF314D3A.toInt())
+    }
+
+    private fun drawWater64(pb: PixelBuffer, animFrame: Int) {
+        pb.rectDither(0, 0, 64, 64, 0xFF24699E.toInt(), 0xFF2B7AB5.toInt(), density = 1)
+        val shift = animFrame * 8
+        for (i in 0..4) {
+            val wx = (i * 15 + shift) % 52
+            val wy = 8 + i * 11
+            pb.rect(wx, wy, 10, 2, 0xFF53B2E8.toInt())
+            pb.rect(wx + 2, wy, 4, 1, 0xFFA8EBFF.toInt())
+        }
+    }
+
+    private fun drawBridge64(pb: PixelBuffer) {
+        drawWater64(pb, 0)
+        pb.rect(0, 6, 64, 52, 0xFF472B17.toInt())
+        for (pxPos in 0 until 64 step 8) {
+            pb.roundedStone(pxPos, 9, 7, 46, 0xFF8C5A34.toInt(), 0xFFB07548.toInt(), 0xFF6B4223.toInt(), 0xFF422712.toInt())
+        }
+        pb.rect(0, 6, 64, 4, 0xFF5E391F.toInt())
+        pb.rect(0, 54, 64, 4, 0xFF5E391F.toInt())
+    }
+
+    private fun drawWallBrick64(pb: PixelBuffer) {
+        pb.rect(0, 0, 64, 64, 0xFF2B2638.toInt())
+        for (row in 0 until 4) {
+            val y = row * 16
+            val offset = if (row % 2 == 0) 0 else 16
+            for (x in -16..64 step 32) {
+                pb.roundedStone(x + offset, y + 1, 30, 14, 0xFF564E6B.toInt(), 0xFF71678A.toInt(), 0xFF413B52.toInt(), 0xFF262130.toInt())
+            }
+        }
+        pb.rect(0, 58, 64, 6, 0xFF1E1A29.toInt())
+    }
+
+    private fun drawWallTimber64(pb: PixelBuffer) {
+        pb.rect(0, 0, 64, 64, 0xFFE6D5B8.toInt())
+        pb.rectDither(4, 4, 56, 54, 0xFFE6D5B8.toInt(), 0xFFD9C39E.toInt(), density = 1)
+        pb.rect(0, 0, 64, 6, 0xFF543520.toInt())
+        pb.rect(0, 54, 64, 10, 0xFF472C19.toInt())
+        pb.rect(0, 0, 6, 64, 0xFF543520.toInt())
+        pb.rect(58, 0, 6, 64, 0xFF543520.toInt())
+        pb.rect(18, 12, 28, 28, 0xFF382214.toInt())
+        pb.rect(20, 14, 24, 24, 0xFFFFB74D.toInt())
+        pb.rect(22, 16, 9, 9, 0xFFFFE58F.toInt())
+        pb.rect(33, 16, 9, 9, 0xFFFFE58F.toInt())
+        pb.rect(31, 14, 2, 24, 0xFF4A2D1A.toInt())
+        pb.rect(20, 25, 24, 2, 0xFF4A2D1A.toInt())
+        pb.rect(16, 40, 32, 8, 0xFF6B4226.toInt())
+        pb.leafCluster(24f, 38f, 6f, 0xFF1F4D26.toInt(), 0xFF33753B.toInt(), 0xFF53A354.toInt(), 0xFFFF7597.toInt())
+        pb.leafCluster(40f, 38f, 6f, 0xFF1F4D26.toInt(), 0xFF33753B.toInt(), 0xFF53A354.toInt(), 0xFFFFD166.toInt())
+    }
+
+    private fun drawRoof64(pb: PixelBuffer, isRed: Boolean) {
+        val dark = if (isRed) 0xFF632127.toInt() else 0xFF23324D.toInt()
+        val mid = if (isRed) 0xFF9E3B40.toInt() else 0xFF3A527A.toInt()
+        val hi = if (isRed) 0xFFC75856.toInt() else 0xFF5876A8.toInt()
+        val rim = if (isRed) 0xFF451418.toInt() else 0xFF161F30.toInt()
+        pb.rect(0, 0, 64, 64, rim)
+        for (row in 0 until 4) {
+            val y = row * 16
+            val shift = if (row % 2 == 0) 0 else 8
+            for (x in -8..64 step 16) {
+                pb.roundedStone(x + shift, y + 1, 15, 14, mid, hi, dark, rim)
+            }
+        }
+    }
+
+    private fun drawHedge64(pb: PixelBuffer) {
+        drawGrass64(pb, 0)
+        pb.rect(4, 52, 56, 8, 0x660B170D)
+        pb.leafCluster(18f, 30f, 16f, 0xFF1A3D21.toInt(), 0xFF2C6634.toInt(), 0xFF48944B.toInt(), 0xFF70BF69.toInt())
+        pb.leafCluster(46f, 30f, 16f, 0xFF1A3D21.toInt(), 0xFF2C6634.toInt(), 0xFF48944B.toInt(), 0xFF70BF69.toInt())
+        pb.leafCluster(32f, 24f, 18f, 0xFF1A3D21.toInt(), 0xFF2C6634.toInt(), 0xFF48944B.toInt(), 0xFF70BF69.toInt())
+    }
+
+    private fun drawTreeCanopy64(pb: PixelBuffer) {
+        pb.ellipse(32f, 56f, 22f, 7f, 0x660B170D)
+        pb.rect(26, 38, 12, 18, 0xFF4D2E1B.toInt())
+        pb.rect(28, 39, 5, 16, 0xFF70462B.toInt())
+        pb.leafCluster(20f, 30f, 16f, 0xFF16381C.toInt(), 0xFF295E31.toInt(), 0xFF468C49.toInt(), 0xFF71BA68.toInt())
+        pb.leafCluster(44f, 30f, 16f, 0xFF16381C.toInt(), 0xFF295E31.toInt(), 0xFF468C49.toInt(), 0xFF71BA68.toInt())
+        pb.leafCluster(32f, 20f, 20f, 0xFF16381C.toInt(), 0xFF295E31.toInt(), 0xFF468C49.toInt(), 0xFF71BA68.toInt())
+    }
+
+    fun renderPropBitmap(type: PropType, opened: Boolean, animFrame: Int): Bitmap {
+        return when (type) {
+            PropType.FOUNTAIN_PLAZA -> renderFountain192(animFrame)
+            PropType.BUILDING_RED_INN -> renderBuilding256x224(style = 0)
+            PropType.BUILDING_BLUE_SHOP -> renderBuilding256x224(style = 1)
+            PropType.BUILDING_MANOR -> renderBuilding256x224(style = 2)
+            PropType.TREE_LUSH -> renderTree128x160()
+            PropType.STALL_ABBLE, PropType.STALL_POTION -> renderStall128x96(type == PropType.STALL_ABBLE, animFrame)
+            PropType.POTTED_PLANT -> renderPottedPlant64()
+            PropType.LANTERN -> renderLantern64(animFrame)
+            PropType.WOOD_BENCH -> renderBench64()
+            PropType.BARREL -> renderBarrel64()
+            PropType.CRATE, PropType.ABBLE_CRATE -> renderCrate64(type == PropType.ABBLE_CRATE)
+            PropType.CHEST -> renderChest64(opened)
+            PropType.SAVE_CRYSTAL -> renderSaveCrystal64(animFrame)
+            PropType.CAMPFIRE, PropType.TORCH -> renderFire64(animFrame)
+            PropType.NOTICE_BOARD, PropType.SIGNPOST -> renderSignpost64(type == PropType.NOTICE_BOARD)
+            else -> PixelBuffer(64, 64).toBitmap()
+        }
+    }
+
+    private fun renderFountain192(animFrame: Int): Bitmap {
+        val pb = PixelBuffer(192, 192)
+        val cx = 96f
+        val cy = 114f
+        // Grand stone octagonal stepped plaza apron + radial shadow
+        pb.ellipse(cx, cy + 12f, 84f, 52f, 0x550D0914)
+        pb.ellipseShaded(cx, cy + 2f, 78f, 48f, 0xFF8C8089.toInt(), 0xFFB8ACA9.toInt(), 0xFF5D5461.toInt(), INK)
+        pb.ellipseShaded(cx, cy - 3f, 68f, 41f, 0xFF9E929B.toInt(), 0xFFCFC3C0.toInt(), 0xFF69606E.toInt(), INK)
+
+        // Sparkling sapphire-turquoise water basin
+        pb.ellipse(cx, cy - 3f, 58f, 34f, 0xFF1B5382.toInt())
+        pb.ellipseShaded(cx, cy - 2f, 54f, 30f, 0xFF2D85BF.toInt(), 0xFF5EC2F0.toInt(), 0xFF194B78.toInt())
+        val shift = animFrame % 4
+        pb.ellipse(cx, cy - 2f, 36f + shift * 2.5f, 18f + shift * 1.2f, 0x66A8EEFF)
+        pb.ellipse(cx, cy - 2f, 22f + shift * 1.5f, 11f + shift * 0.6f, 0x88E0FAFF.toInt())
+
+        // Corner ornamental stone pillars & golden lanterns (matching reference plaza)
+        for ((pxPos, pyPos) in listOf(38 to 132, 154 to 132, 42 to 86, 150 to 86)) {
+            pb.roundedStone(pxPos - 7, pyPos - 14, 14, 20, 0xFF8C808A.toInt(), 0xFFBFB3B0.toInt(), 0xFF5C5260.toInt(), INK)
+            pb.ellipseShaded(pxPos.toFloat(), (pyPos - 16).toFloat(), 5f, 5f, 0xFFFFCA58.toInt(), 0xFFFFF4B8.toInt(), 0xFFD97E26.toInt(), INK)
+        }
+
+        // Tiered carved stone pedestal + middle basin + golden flame finial
+        pb.ellipseShaded(cx, cy - 10f, 22f, 13f, 0xFF9E929B.toInt(), 0xFFD6CAC6.toInt(), 0xFF69606E.toInt(), INK)
+        pb.rect(85, 68, 22, 34, 0xFF8C808A.toInt())
+        pb.rect(88, 68, 7, 32, 0xFFC8BCB9.toInt())
+        pb.rect(100, 68, 6, 34, 0xFF5E5563.toInt())
+        pb.ellipseShaded(cx, 67f, 28f, 14f, 0xFF9E929B.toInt(), 0xFFE0D4CE.toInt(), 0xFF69606E.toInt(), INK)
+        pb.ellipse(cx, 66f, 22f, 9f, 0xFF42A8DB.toInt())
+        pb.rect(90, 40, 12, 26, 0xFFB0A3AD.toInt())
+        pb.rect(92, 40, 4, 25, 0xFFE6DAD4.toInt())
+        pb.ellipseShaded(cx, 31f, 7f, 11f, 0xFFE9C46A.toInt(), 0xFFFFF3B0.toInt(), 0xFFB87F24.toInt(), INK)
+
+        // Multi-arc water spouts
+        for (side in listOf(-1, 1)) {
+            for (step in 0..10) {
+                val wx = 96 + side * (10 + step * 2)
+                val wy = 66 + (step * step) / 3 + (animFrame % 2) * 2
+                pb.px(wx, wy, 0xFF9EEBFF.toInt())
+                pb.px(wx, wy + 1, 0xFFFFFFFF.toInt())
+                pb.px(wx + side, wy + 2, 0xFF66C9F2.toInt())
+            }
+        }
+        return pb.toBitmap()
+    }
+
+    /**
+     * style: 0 = Red Terracotta Inn, 1 = Slate-Blue Guild/Shop (with striped side awning), 2 = Grand Roswaal Manor
+     */
+    private fun renderBuilding256x224(style: Int): Bitmap {
+        val pb = PixelBuffer(256, 224)
+        // Soft plaza shadow beneath base
+        pb.rect(14, 196, 228, 22, 0x660B0812)
+
+        // Stepped carved limestone foundation plinth & paved doorstep
+        pb.roundedStone(18, 178, 220, 26, 0xFF665D73.toInt(), 0xFF8C8299.toInt(), 0xFF4A4257.toInt(), INK)
+        pb.roundedStone(104, 194, 48, 12, 0xFF968A96.toInt(), 0xFFC7BBB8.toInt(), 0xFF6B606E.toInt(), INK)
+
+        // Two-story European timber-framed facade
+        val plasterBase = if (style == 2) 0xFFEEE4D3.toInt() else 0xFFE6D5B8.toInt()
+        val plasterSh = if (style == 2) 0xFFD9CBB2.toInt() else 0xFFD4BE96.toInt()
+        pb.rect(22, 100, 212, 82, plasterBase)
+        pb.rectDither(24, 102, 208, 78, plasterBase, plasterSh, 1)
+
+        // Horizontal & vertical dark oak timber framing + diagonal cross beams
+        val beam = 0xFF4D2F1C.toInt()
+        val beamHi = 0xFF784E32.toInt()
+        pb.rect(20, 98, 216, 8, beam)
+        pb.rect(20, 136, 216, 5, beam)
+        pb.rect(20, 176, 216, 6, beam)
+        for (bx in listOf(22, 78, 172, 226)) {
+            pb.rect(bx, 100, 8, 78, beam)
+            pb.rect(bx + 2, 100, 2, 78, beamHi)
+        }
+        // Diagonal timber bracing in upper frieze bays
+        pb.line(29, 106, 77, 135, beam)
+        pb.line(77, 106, 29, 135, beam)
+        pb.line(179, 106, 225, 135, beam)
+        pb.line(225, 106, 179, 135, beam)
+
+        // Stone-arched oak entrance door (or grand manor double doors)
+        pb.roundedStone(102, 122, 52, 58, 0xFF5A5166.toInt(), 0xFF847A91.toInt(), 0xFF3E3747.toInt(), INK)
+        pb.ellipseShaded(128f, 128f, 22f, 15f, 0xFF6B3E22.toInt(), 0xFF8F5734.toInt(), 0xFF472814.toInt(), INK)
+        pb.rect(108, 128, 40, 51, 0xFF6B3E22.toInt())
+        for (pxPos in 114..142 step 6) pb.rect(pxPos, 128, 1, 51, 0xFF422411.toInt())
+        if (style == 2) pb.rect(127, 126, 2, 53, 0xFF2B170A.toInt())
+        pb.rect(140, 152, 4, 5, 0xFFE9C46A.toInt())
+
+        // Wrought-iron hanging lantern & signboard beside the door
+        pb.rect(154, 132, 9, 2, 0xFF2A2636.toInt())
+        pb.ellipse(161f, 138f, 5f, 6f, 0xFFFFC857.toInt())
+        pb.ellipse(161f, 138f, 2.5f, 3.5f, 0xFFFFF6CC.toInt())
+        if (style == 0 || style == 1) {
+            pb.rect(86, 128, 14, 2, 0xFF2A2636.toInt())
+            pb.roundedStone(86, 130, 14, 12, if (style == 0) 0xFFB83B3B.toInt() else 0xFF2C5B8E.toInt(), 0xFFE9C46A.toInt(), 0xFF3A2418.toInt(), INK)
+        }
+
+        // Warm glowing leaded-glass ground-floor & upper-bay windows + flower boxes
+        for (wx in listOf(36, 186)) {
+            pb.rect(wx, 142, 34, 26, 0xFF362113.toInt())
+            pb.rect(wx + 2, 144, 30, 22, 0xFFFFB347.toInt())
+            pb.rect(wx + 4, 146, 12, 8, 0xFFFFE58F.toInt())
+            pb.rect(wx + 18, 146, 12, 8, 0xFFFFE58F.toInt())
+            pb.rect(wx + 16, 144, 2, 22, 0xFF472B17.toInt())
+            pb.rect(wx + 2, 154, 30, 2, 0xFF472B17.toInt())
+            // Window flower sill box
+            pb.roundedStone(wx - 2, 168, 38, 8, 0xFF7D4E2B.toInt(), 0xFFA66C41.toInt(), 0xFF523118.toInt(), INK)
+            pb.leafCluster((wx + 8).toFloat(), 166f, 6f, 0xFF1A4221.toInt(), 0xFF2E6B35.toInt(), 0xFF4E9E52.toInt(), 0xFFFF7A9E.toInt())
+            pb.leafCluster((wx + 24).toFloat(), 166f, 6f, 0xFF1A4221.toInt(), 0xFF2E6B35.toInt(), 0xFF4E9E52.toInt(), 0xFFFFD166.toInt())
+        }
+
+        // Optional striped merchant shop awning on Blue Guild Shop
+        if (style == 1) {
+            for (y in 136..152) {
+                val inset = ((152 - y) / 3)
+                for (x in (28 + inset)..(82 - inset)) {
+                    val col = if (((x - 28) / 8) % 2 == 0) 0xFF29568A.toInt() else 0xFFF7EEDB.toInt()
+                    pb.px(x, y, if (y == 152 || y == 136) INK else col)
+                }
+            }
+        }
+
+        // Pitched Shingled Roof (Terracotta Red / Slate Blue / Royal Manor Blue-Gold)
+        val rDark = when (style) {
+            2 -> 0xFF23395D.toInt()
+            0 -> 0xFF6B2127.toInt()
+            else -> 0xFF243652.toInt()
+        }
+        val rMid = when (style) {
+            2 -> 0xFF3D6191.toInt()
+            0 -> 0xFFA63E42.toInt()
+            else -> 0xFF3A5780.toInt()
+        }
+        val rHi = when (style) {
+            2 -> 0xFF6390C7.toInt()
+            0 -> 0xFFD4605B.toInt()
+            else -> 0xFF5B7FB0.toInt()
+        }
+
+        // Tall carved stone chimney with cap
+        pb.roundedStone(188, 12, 22, 54, 0xFF70667D.toInt(), 0xFF968BA3.toInt(), 0xFF4F4659.toInt(), INK)
+        pb.roundedStone(184, 9, 30, 8, 0xFF8C8099.toInt(), 0xFFB5A9BF.toInt(), 0xFF5D5369.toInt(), INK)
+
+        for (y in 22..102) {
+            val t = (y - 22) / 80f
+            val inset = ((1f - t) * 38).toInt()
+            val x0 = 10 + inset
+            val x1 = 246 - inset
+            for (x in x0 until x1) {
+                val shingle = ((y / 8) % 2) * 6
+                val isTileEdge = (y % 8 == 0) || ((x + shingle) % 12 == 0)
+                val sun = (x - x0) < (x1 - x0) * 0.44f
+                val col = when {
+                    x == x0 || x == x1 - 1 || y == 22 || y == 102 -> INK
+                    y <= 26 -> if (style == 2) 0xFFE9C46A.toInt() else rHi
+                    isTileEdge -> rDark
+                    sun -> rHi
+                    else -> rMid
+                }
+                pb.px(x, y, col)
+            }
+        }
+
+        // Grand Center Gable Dormer with twin leaded-glass attic windows & crest
+        for (dy in 0..48) {
+            val halfW = (dy * 0.74f).toInt().coerceAtLeast(1)
+            for (x in (128 - halfW)..(128 + halfW)) {
+                val isBorder = x <= 128 - halfW + 2 || x >= 128 + halfW - 2 || dy >= 46
+                pb.px(x, 12 + dy, if (isBorder) 0xFF472A17.toInt() else plasterBase)
+            }
+        }
+        pb.ellipseShaded(128f, 40f, 11f, 11f, 0xFFFFB74D.toInt(), 0xFFFFE58F.toInt(), 0xFFD9822B.toInt(), 0xFF472A17.toInt())
+        if (style == 2) {
+            pb.ellipseShaded(128f, 14f, 6f, 6f, 0xFFE9C46A.toInt(), 0xFFFFF4B8.toInt(), 0xFFA87724.toInt(), INK)
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderTree128x160(): Bitmap {
+        val pb = PixelBuffer(128, 160)
+        pb.ellipse(64f, 142f, 44f, 13f, 0x660B170D)
+        pb.rect(52, 92, 24, 52, 0xFF4F2F1B.toInt())
+        pb.rect(55, 92, 9, 50, 0xFF784B2E.toInt())
+        pb.rect(68, 94, 6, 48, 0xFF331D10.toInt())
+        pb.rect(45, 132, 12, 12, 0xFF4F2F1B.toInt())
+        pb.rect(71, 133, 12, 11, 0xFF3B2213.toInt())
+        pb.leafCluster(34f, 76f, 28f, 0xFF15361B.toInt(), 0xFF285C30.toInt(), 0xFF448A47.toInt(), 0xFF70BA66.toInt())
+        pb.leafCluster(92f, 76f, 28f, 0xFF15361B.toInt(), 0xFF285C30.toInt(), 0xFF448A47.toInt(), 0xFF70BA66.toInt())
+        pb.leafCluster(46f, 50f, 30f, 0xFF15361B.toInt(), 0xFF285C30.toInt(), 0xFF448A47.toInt(), 0xFF70BA66.toInt())
+        pb.leafCluster(82f, 52f, 28f, 0xFF15361B.toInt(), 0xFF285C30.toInt(), 0xFF448A47.toInt(), 0xFF70BA66.toInt())
+        pb.leafCluster(64f, 32f, 30f, 0xFF15361B.toInt(), 0xFF285C30.toInt(), 0xFF448A47.toInt(), 0xFF8AD17B.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderStall128x96(isAbble: Boolean, animFrame: Int): Bitmap {
+        val pb = PixelBuffer(128, 96)
+        pb.rect(10, 80, 108, 12, 0x5508060E)
+        // Timber posts & carved plank counter
+        pb.rect(14, 30, 8, 56, 0xFF4D2F1C.toInt())
+        pb.rect(106, 30, 8, 56, 0xFF4D2F1C.toInt())
+        pb.roundedStone(16, 54, 96, 32, 0xFF7D4E2B.toInt(), 0xFFA66C41.toInt(), 0xFF57351B.toInt(), INK)
+        pb.rect(18, 58, 92, 4, 0xFF54331A.toInt())
+
+        // Side wooden fruit crate / apothecary barrel
+        pb.roundedStone(4, 62, 18, 22, 0xFF8F5D36.toInt(), 0xFFB87C4D.toInt(), 0xFF5E391F.toInt(), INK)
+
+        // Crisp pyramid of red Lugunica Abbles OR glowing potion bottles + herb jars
+        if (isAbble) {
+            for (bx in listOf(28, 46, 64, 82, 98)) {
+                pb.ellipseShaded(bx.toFloat(), 51f, 6.5f, 5.5f, 0xFFD93848.toInt(), 0xFFFF808C.toInt(), 0xFF941D29.toInt(), INK)
+                pb.px(bx, 45, 0xFF4FB057.toInt())
+                pb.px(bx + 1, 44, 0xFF82E882.toInt())
+            }
+            for (bx in listOf(37, 55, 73, 90)) {
+                pb.ellipseShaded(bx.toFloat(), 44f, 5.5f, 5f, 0xFFE63946.toInt(), 0xFFFF949E.toInt(), 0xFFA1222E.toInt(), INK)
+            }
+        } else {
+            val cols = listOf(0xFF4CC9F0.toInt(), 0xFFF72585.toInt(), 0xFF4AD66D.toInt(), 0xFFA855F7.toInt(), 0xFFFFBE0B.toInt())
+            cols.forEachIndexed { idx, col ->
+                val fx = 28 + idx * 18
+                pb.ellipseShaded(fx.toFloat(), 49f, 6f, 7f, col, 0xFFFFFFFF.toInt(), 0xFF231B36.toInt(), INK)
+                pb.rect(fx - 2, 39, 4, 4, 0xFFD9B277.toInt())
+            }
+        }
+
+        // Hanging warm stall lantern under awning
+        val glow = if (animFrame % 2 == 0) 0xFFFFCA58.toInt() else 0xFFFFAE42.toInt()
+        pb.ellipseShaded(102f, 40f, 5f, 5f, glow, 0xFFFFF4B8.toInt(), 0xFFD97E26.toInt(), INK)
+
+        // Scalloped Striped Canvas Awning (Red/Cream or Royal Blue/Cream)
+        val stripeA = if (isAbble) 0xFFB8323B.toInt() else 0xFF29568A.toInt()
+        val stripeADark = if (isAbble) 0xFF852028.toInt() else 0xFF1B3A61.toInt()
+        val stripeB = 0xFFF7EEDB.toInt()
+        val stripeBDark = 0xFFD1C3A9.toInt()
+        for (y in 8..37) {
+            val t = (y - 8) / 29f
+            val inset = ((1f - t) * 6).toInt()
+            for (x in (6 + inset) until (122 - inset)) {
+                val stripeIdx = (x - 6) / 14
+                val isA = stripeIdx % 2 == 0
+                val col = when {
+                    y == 8 || y == 37 || x == 6 + inset || x == 121 - inset -> INK
+                    y > 31 -> if (isA) stripeADark else stripeBDark
+                    else -> if (isA) stripeA else stripeB
+                }
+                pb.px(x, y, col)
+            }
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderPottedPlant64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 54f, 15f, 5f, 0x5508060E)
+        pb.roundedStone(19, 34, 26, 20, 0xFFB35A39.toInt(), 0xFFD97852.toInt(), 0xFF7D3B22.toInt(), INK)
+        pb.roundedStone(16, 31, 32, 6, 0xFFC76844.toInt(), 0xFFE88A64.toInt(), 0xFF8C4328.toInt(), INK)
+        pb.leafCluster(24f, 24f, 11f, 0xFF194020.toInt(), 0xFF2E6E36.toInt(), 0xFF4CA152.toInt(), 0xFF7AD177.toInt())
+        pb.leafCluster(40f, 24f, 11f, 0xFF194020.toInt(), 0xFF2E6E36.toInt(), 0xFF4CA152.toInt(), 0xFF7AD177.toInt())
+        pb.leafCluster(32f, 16f, 12f, 0xFF194020.toInt(), 0xFF2E6E36.toInt(), 0xFF4CA152.toInt(), 0xFFFFD166.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderLantern64(animFrame: Int): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 56f, 11f, 4f, 0x5508060E)
+        pb.rect(29, 22, 6, 34, 0xFF2A2636.toInt())
+        pb.roundedStone(23, 50, 18, 6, 0xFF3E384F.toInt(), 0xFF5A5270.toInt(), 0xFF252030.toInt(), INK)
+        pb.roundedStone(23, 10, 18, 5, 0xFF2A2636.toInt(), 0xFF464059.toInt(), 0xFF1B1824.toInt(), INK)
+        pb.ellipseShaded(
+            32f, 20f, 8f, 8f,
+            if (animFrame % 2 == 0) 0xFFFFCA58.toInt() else 0xFFFFB242.toInt(),
+            0xFFFFF4B8.toInt(), 0xFFD97E26.toInt(), INK
+        )
+        return pb.toBitmap()
+    }
+
+    private fun renderBench64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 51f, 24f, 6f, 0x5508060E)
+        pb.roundedStone(8, 22, 48, 12, 0xFF7D4D2B.toInt(), 0xFFA66C41.toInt(), 0xFF543219.toInt(), INK)
+        pb.roundedStone(8, 34, 48, 11, 0xFF8C5832.toInt(), 0xFFB5784A.toInt(), 0xFF5E381D.toInt(), INK)
+        pb.rect(12, 45, 5, 8, 0xFF382111.toInt())
+        pb.rect(47, 45, 5, 8, 0xFF382111.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderBarrel64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 53f, 16f, 5f, 0x5508060E)
+        pb.roundedStone(17, 17, 30, 36, 0xFF82502E.toInt(), 0xFFAB6E44.toInt(), 0xFF57331B.toInt(), INK)
+        pb.ellipseShaded(32f, 18f, 14f, 5f, 0xFF9E643B.toInt(), 0xFFC28255.toInt(), 0xFF6B4124.toInt(), INK)
+        pb.rect(17, 28, 30, 4, 0xFF474A59.toInt())
+        pb.rect(17, 41, 30, 4, 0xFF474A59.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderCrate64(isAbbleCrate: Boolean): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 53f, 17f, 5f, 0x5508060E)
+        pb.roundedStone(15, 20, 34, 33, 0xFF8F5D36.toInt(), 0xFFB87C4D.toInt(), 0xFF633E21.toInt(), INK)
+        pb.line(18, 23, 46, 50, 0xFF54331A.toInt())
+        pb.line(46, 23, 18, 50, 0xFF54331A.toInt())
+        if (isAbbleCrate) {
+            pb.ellipseShaded(26f, 18f, 5f, 5f, 0xFFE63946.toInt(), 0xFFFF8590.toInt(), 0xFF941D29.toInt(), INK)
+            pb.ellipseShaded(38f, 18f, 5f, 5f, 0xFFE63946.toInt(), 0xFFFF8590.toInt(), 0xFF941D29.toInt(), INK)
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderChest64(opened: Boolean): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 52f, 18f, 5f, 0x5508060E)
+        pb.roundedStone(13, 20, 38, 32, if (opened) 0xFF574436.toInt() else 0xFF945D30.toInt(), 0xFFBD7C46.toInt(), 0xFF543218.toInt(), INK)
+        pb.rect(14, 32, 36, 5, 0xFFE9C46A.toInt())
+        if (!opened) pb.roundedStone(28, 29, 8, 9, 0xFFFFE066.toInt(), 0xFFFFFFFF.toInt(), 0xFFB88624.toInt(), INK)
+        return pb.toBitmap()
+    }
+
+    private fun renderSaveCrystal64(animFrame: Int): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        val bob = if (animFrame % 2 == 1) -3 else 0
+        pb.ellipse(32f, 53f, 15f, 5f, 0x664CC9F0)
+        for (dy in -19..19) {
+            val hw = (12 - abs(dy) * 0.6f).toInt().coerceAtLeast(1)
+            for (x in (32 - hw)..(32 + hw)) {
+                val isRim = x == 32 - hw || x == 32 + hw
+                val col = when {
+                    isRim -> INK
+                    x < 32 -> 0xFFA6F2FF.toInt()
+                    else -> 0xFF42B4E6.toInt()
+                }
+                pb.px(x, 31 + bob + dy, col)
+            }
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderFire64(animFrame: Int): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 52f, 18f, 6f, 0x55120A08)
+        pb.roundedStone(17, 40, 30, 10, 0xFF593822.toInt(), 0xFF7D5031.toInt(), 0xFF3B2314.toInt(), INK)
+        val sway = if (animFrame % 2 == 0) -2 else 2
+        pb.ellipseShaded(32f, 33f, 12f, 14f, 0xFFFF6B35.toInt(), 0xFFFFB74D.toInt(), 0xFFC93B1D.toInt())
+        pb.ellipse(32f + sway, 35f, 7f, 9f, 0xFFFFE066.toInt())
+        pb.ellipse(32f, 38f, 3.5f, 5f, 0xFFFFFFFF.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderSignpost64(isBoard: Boolean): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 54f, 15f, 5f, 0x5508060E)
+        pb.rect(29, 34, 6, 20, 0xFF4D2F1C.toInt())
+        if (isBoard) {
+            pb.roundedStone(13, 13, 38, 26, 0xFF6B4226.toInt(), 0xFF8F5B36.toInt(), 0xFF472A17.toInt(), INK)
+            pb.rect(17, 17, 30, 18, 0xFFE8D8B9.toInt())
+            pb.rect(20, 21, 18, 3, 0xFF8C3B3E.toInt())
+            pb.rect(20, 27, 24, 2, 0xFF5C4B3B.toInt())
+        } else {
+            pb.roundedStone(15, 17, 34, 16, 0xFF7D4E2B.toInt(), 0xFFA66C41.toInt(), 0xFF4F2F19.toInt(), INK)
+            pb.rect(19, 24, 24, 3, 0xFFE8D8B9.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    /** Crisp 32x32 pixel-art icons for the Retro Inventory Grid */
+    fun renderItemIcon32(itemId: String): Bitmap {
+        val pb = PixelBuffer(32, 32)
+        when (itemId) {
+            "abble_fruit" -> {
+                pb.ellipseShaded(16f, 17f, 9f, 8f, 0xFFD93848.toInt(), 0xFFFF8590.toInt(), 0xFF8C1D2A.toInt(), INK)
+                pb.rect(15, 6, 2, 4, 0xFF5C3A21.toInt())
+                pb.leafCluster(19f, 7f, 3.5f, 0xFF235C2B.toInt(), 0xFF439E4C.toInt(), 0xFF75D678.toInt(), 0xFFA3F5A3.toInt())
+            }
+            "healing_herb" -> {
+                pb.leafCluster(13f, 16f, 6f, 0xFF1F4F27.toInt(), 0xFF398C45.toInt(), 0xFF66C96E.toInt(), 0xFF9DF09E.toInt())
+                pb.leafCluster(19f, 13f, 6f, 0xFF1F4F27.toInt(), 0xFF398C45.toInt(), 0xFF66C96E.toInt(), 0xFF9DF09E.toInt())
+                pb.ellipseShaded(16f, 22f, 5f, 4f, 0xFFE6C88A.toInt(), 0xFFFFF0C2.toInt(), 0xFF9E7B42.toInt(), INK)
+            }
+            "mana_crystal", "emilia_light_crystal" -> {
+                val base = if (itemId == "emilia_light_crystal") 0xFFE8F4FF.toInt() else 0xFF4CC9F0.toInt()
+                val sh = if (itemId == "emilia_light_crystal") 0xFFA4C6E8.toInt() else 0xFF2B7AB5.toInt()
+                for (dy in -10..10) {
+                    val hw = (7 - abs(dy) * 0.6f).toInt().coerceAtLeast(1)
+                    for (x in (16 - hw)..(16 + hw)) {
+                        pb.px(x, 16 + dy, if (x == 16 - hw || x == 16 + hw) INK else if (x < 16) base else sh)
+                    }
+                }
+            }
+            "wooden_club" -> {
+                for (i in 0..16) {
+                    val w = 2 + i / 5
+                    pb.ellipseShaded(8f + i, 24f - i, w.toFloat(), w.toFloat(), 0xFF8C5A34.toInt(), 0xFFB87A4B.toInt(), 0xFF54331A.toInt(), INK)
+                }
+            }
+            "dragon_badge" -> {
+                pb.ellipseShaded(16f, 16f, 9f, 10f, 0xFFE9C46A.toInt(), 0xFFFFF3B0.toInt(), 0xFFA87724.toInt(), INK)
+                pb.ellipseShaded(16f, 16f, 4f, 5f, 0xFFE03E52.toInt(), 0xFFFF94A1.toInt(), 0xFF8A1828.toInt(), INK)
+            }
+            "flip_phone" -> {
+                pb.roundedStone(10, 6, 12, 20, 0xFFBCC4D4.toInt(), 0xFFE8EEFA.toInt(), 0xFF7B8499.toInt(), INK)
+                pb.rect(12, 9, 8, 7, 0xFF3A7BD5.toInt())
+                pb.rect(12, 18, 8, 6, 0xFF4A4E5C.toInt())
+            }
+            "convenience_bag" -> {
+                pb.roundedStone(8, 11, 16, 15, 0xFFF2F4F8.toInt(), 0xFFFFFFFF.toInt(), 0xFFB8C0CC.toInt(), INK)
+                pb.rect(11, 16, 10, 3, 0xFFF57C2A.toInt())
+                pb.rect(10, 7, 3, 4, 0xFFDDE3ED.toInt())
+                pb.rect(19, 7, 3, 4, 0xFFDDE3ED.toInt())
+            }
+            "elsa_coat_scrap" -> {
+                pb.roundedStone(7, 9, 18, 15, 0xFF3A1F33.toInt(), 0xFF6B365E.toInt(), 0xFF1F0F1C.toInt(), INK)
+                pb.rect(11, 13, 10, 3, 0xFFA855F7.toInt())
+            }
+            "mabeast_fang" -> {
+                for (i in 0..14) {
+                    val hw = (5 - i / 3).coerceAtLeast(1)
+                    pb.rect(16 - hw, 8 + i, hw * 2, 1, if (i % 2 == 0) 0xFFF5EEDB.toInt() else 0xFFD6C9AD.toInt())
+                }
+                pb.outlineOpaque(INK)
+            }
+            "forbidden_page" -> {
+                pb.roundedStone(8, 7, 16, 18, 0xFFE8D8B9.toInt(), 0xFFFFF5DE.toInt(), 0xFFB5A07D.toInt(), INK)
+                pb.rect(11, 11, 10, 2, 0xFF9C52E0.toInt())
+                pb.rect(11, 15, 8, 2, 0xFF7B3FE4.toInt())
+                pb.rect(11, 19, 6, 2, 0xFF9C52E0.toInt())
+            }
+            else -> {
+                pb.ellipseShaded(16f, 16f, 8f, 8f, 0xFFE9C46A.toInt(), 0xFFFFF0A8.toInt(), 0xFF9C7228.toInt(), INK)
+            }
+        }
+        return pb.toBitmap()
+    }
+}
