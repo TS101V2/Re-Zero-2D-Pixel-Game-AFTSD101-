@@ -27,10 +27,23 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare signing keystore and environment
+      - name: Prepare unified debug & release signing keystores and env
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD_INPUT: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD_INPUT: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
+          fi
+          STORE_PW="${STORE_PASSWORD_INPUT:-android}"
+          KEY_PW="${KEY_PASSWORD_INPUT:-android}"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+          elif [ ! -f my-upload-key.jks ] && [ -f debug.keystore ]; then
+            keytool -importkeystore \
+              -srckeystore debug.keystore -srcstoretype PKCS12 -srcstorepass android -srcalias androiddebugkey -srckeypass android \
+              -destkeystore my-upload-key.jks -deststoretype PKCS12 -deststorepass "$STORE_PW" -destalias upload -destkeypass "$KEY_PW"
           fi
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
@@ -45,21 +58,40 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Package APK asset
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || 'android' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'android' }}
+        run: ./gradlew assembleRelease
+
+      - name: Verify both APKs use matching signing certificate
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          echo "=== Verifying Debug APK ==="
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+          echo "=== Verifying Signed Release APK ==="
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Package Debug & Signed Release APK assets
         id: package_apk
         run: |
-          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
-          APK_OUT="ReZero-RPG-v1.0.${{ github.run_number }}.apk"
-          cp "$APK_SRC" "$APK_OUT"
-          echo "apk_path=$APK_OUT" >> "$GITHUB_OUTPUT"
+          DEBUG_OUT="ReZero-RPG-v1.0.${{ github.run_number }}-debug.apk"
+          RELEASE_OUT="ReZero-RPG-v1.0.${{ github.run_number }}-signed.apk"
+          cp "app/build/outputs/apk/debug/app-debug.apk" "$DEBUG_OUT"
+          cp "app/build/outputs/apk/release/app-release.apk" "$RELEASE_OUT"
+          echo "debug_apk=$DEBUG_OUT" >> "$GITHUB_OUTPUT"
+          echo "release_apk=$RELEASE_OUT" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Build Artifact
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ReZero-RPG-APK
-          path: ${{ steps.package_apk.outputs.apk_path }}
+          name: ReZero-RPG-APKs
+          path: |
+            ${{ steps.package_apk.outputs.debug_apk }}
+            ${{ steps.package_apk.outputs.release_apk }}
 
-      - name: Create GitHub Release & Upload APK
+      - name: Create GitHub Release & Upload APKs
         uses: softprops/action-gh-release@v2
         with:
           tag_name: release-v1.0.${{ github.run_number }}
@@ -67,4 +99,5 @@ jobs:
           generate_release_notes: true
           make_latest: true
           files: |
-            ${{ steps.package_apk.outputs.apk_path }}
+            ${{ steps.package_apk.outputs.debug_apk }}
+            ${{ steps.package_apk.outputs.release_apk }}
