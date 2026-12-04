@@ -7,6 +7,7 @@ import com.example.game.model.MapId
 import com.example.game.model.NpcId
 import com.example.game.model.NpcRuntime
 import com.example.game.model.NpcScheduleSpot
+import com.example.game.model.PropAngle
 import com.example.game.model.PropType
 import com.example.game.model.TimePhase
 import com.example.game.model.WorldProp
@@ -266,14 +267,14 @@ object WorldMaps {
 
     fun initialProps(): List<WorldProp> = listOf(
         // Royal Plaza Architectural Landmarks, Fountain, Trees, Stalls & Props
-        WorldProp("bldg_plaza_west", PropType.BUILDING_BLUE_SHOP, MapId.ROYAL_PLAZA, 224f, 102f, "Royal Merchant Guild"),
-        WorldProp("bldg_plaza_inn", PropType.BUILDING_RED_INN, MapId.ROYAL_PLAZA, 544f, 102f, "Silver Dragon Inn"),
-        WorldProp("bldg_plaza_east", PropType.BUILDING_RED_INN, MapId.ROYAL_PLAZA, 832f, 102f, "Lugunica Bakery"),
-        WorldProp("bldg_plaza_sw", PropType.BUILDING_BLUE_SHOP, MapId.ROYAL_PLAZA, 256f, 550f, "Tailor House"),
-        WorldProp("bldg_plaza_se", PropType.BUILDING_RED_INN, MapId.ROYAL_PLAZA, 800f, 550f, "Abble Warehouse"),
+        WorldProp("bldg_plaza_west", PropType.BUILDING_BLUE_SHOP, MapId.ROYAL_PLAZA, 224f, 102f, "Royal Merchant Guild", angle = PropAngle.ISO_SE),
+        WorldProp("bldg_plaza_inn", PropType.BUILDING_RED_INN, MapId.ROYAL_PLAZA, 544f, 102f, "Silver Dragon Inn", angle = PropAngle.FRONT),
+        WorldProp("bldg_plaza_east", PropType.BUILDING_RED_INN, MapId.ROYAL_PLAZA, 832f, 102f, "Lugunica Bakery", angle = PropAngle.ISO_SW),
+        WorldProp("bldg_plaza_sw", PropType.BUILDING_BLUE_SHOP, MapId.ROYAL_PLAZA, 256f, 550f, "Tailor House", angle = PropAngle.ISO_SE),
+        WorldProp("bldg_plaza_se", PropType.BUILDING_RED_INN, MapId.ROYAL_PLAZA, 800f, 550f, "Abble Warehouse", angle = PropAngle.ISO_SW),
         WorldProp("fountain_plaza_main", PropType.FOUNTAIN_PLAZA, MapId.ROYAL_PLAZA, 544f, 326f, "Central Plaza Fountain"),
-        WorldProp("tree_plaza_nw", PropType.TREE_LUSH, MapId.ROYAL_PLAZA, 368f, 250f, "Plaza Oak"),
-        WorldProp("tree_plaza_ne", PropType.TREE_LUSH, MapId.ROYAL_PLAZA, 720f, 250f, "Plaza Oak"),
+        WorldProp("tree_plaza_nw", PropType.TREE_LUSH, MapId.ROYAL_PLAZA, 368f, 250f, "Plaza Oak", variant = 0),
+        WorldProp("tree_plaza_ne", PropType.TREE_LUSH, MapId.ROYAL_PLAZA, 720f, 250f, "Plaza Birch", variant = 1),
 
         WorldProp("portal_plaza_alley", PropType.DOOR_PORTAL, MapId.ROYAL_PLAZA, 32f, 304f, "To Back Alley", MapId.BACK_ALLEY, 816f, 288f),
         WorldProp("portal_plaza_inn", PropType.DOOR_PORTAL, MapId.ROYAL_PLAZA, 544f, 114f, "Enter Silver Dragon Inn", MapId.CAPITAL_INN, 320f, 432f),
@@ -282,8 +283,8 @@ object WorldMaps {
         WorldProp("notice_plaza", PropType.NOTICE_BOARD, MapId.ROYAL_PLAZA, 384f, 168f, "Royal Capital Notice Board", infoText = "ROYAL DECREE: Keep watch for thieves in the Slums. Roswaal Manor lies east beyond the Forest Trail."),
         WorldProp("sign_plaza_east", PropType.SIGNPOST, MapId.ROYAL_PLAZA, 928f, 256f, "East Road Signpost"),
         WorldProp("chest_plaza", PropType.CHEST, MapId.ROYAL_PLAZA, 896f, 528f, "Supply Chest", rewardItemId = "abble_fruit", rewardCoins = 25),
-        WorldProp("stall_abble_p", PropType.STALL_ABBLE, MapId.ROYAL_PLAZA, 416f, 416f, "Kadomon's Abble Stall"),
-        WorldProp("stall_potion_p", PropType.STALL_POTION, MapId.ROYAL_PLAZA, 720f, 416f, "Apothecary Market Stall"),
+        WorldProp("stall_abble_p", PropType.STALL_ABBLE, MapId.ROYAL_PLAZA, 416f, 416f, "Kadomon's Abble Stall", angle = PropAngle.ISO_SE),
+        WorldProp("stall_potion_p", PropType.STALL_POTION, MapId.ROYAL_PLAZA, 720f, 416f, "Apothecary Market Stall", angle = PropAngle.FRONT),
         WorldProp("plant_p1", PropType.POTTED_PLANT, MapId.ROYAL_PLAZA, 352f, 424f, "Potted Olive Shrub"),
         WorldProp("plant_p2", PropType.POTTED_PLANT, MapId.ROYAL_PLAZA, 664f, 424f, "Potted Sunflowers"),
         WorldProp("plant_p3", PropType.POTTED_PLANT, MapId.ROYAL_PLAZA, 320f, 208f, "Potted Shrub"),
@@ -334,11 +335,13 @@ object WorldMaps {
         WorldProp("sign_forest", PropType.SIGNPOST, MapId.FOREST_PATH, 120f, 156f, "Manor Trail Sign"),
 
         // Roswaal Manor Courtyard
-        WorldProp("bldg_manor_west", PropType.BUILDING_BLUE_SHOP, MapId.ROSWALL_COURTYARD, 224f, 102f, "Manor West Wing"),
-        WorldProp("bldg_manor_main", PropType.BUILDING_MANOR, MapId.ROSWALL_COURTYARD, 480f, 102f, "Roswaal Manor Hall"),
-        WorldProp("bldg_manor_east", PropType.BUILDING_BLUE_SHOP, MapId.ROSWALL_COURTYARD, 736f, 102f, "Manor East Wing"),
-        WorldProp("bldg_manor_sw", PropType.BUILDING_RED_INN, MapId.ROSWALL_COURTYARD, 176f, 550f, "Gardener Cottage"),
-        WorldProp("bldg_manor_se", PropType.BUILDING_BLUE_SHOP, MapId.ROSWALL_COURTYARD, 784f, 550f, "Guest Villa"),
+        WorldProp("bldg_manor_west", PropType.BUILDING_BLUE_SHOP, MapId.ROSWALL_COURTYARD, 224f, 102f, "Manor West Wing", angle = PropAngle.ISO_SE),
+        WorldProp("bldg_manor_main", PropType.BUILDING_MANOR, MapId.ROSWALL_COURTYARD, 480f, 102f, "Roswaal Manor Hall", angle = PropAngle.FRONT),
+        WorldProp("bldg_manor_east", PropType.BUILDING_BLUE_SHOP, MapId.ROSWALL_COURTYARD, 736f, 102f, "Manor East Wing", angle = PropAngle.ISO_SW),
+        WorldProp("bldg_manor_sw", PropType.BUILDING_RED_INN, MapId.ROSWALL_COURTYARD, 176f, 550f, "Gardener Cottage", angle = PropAngle.ISO_SE),
+        WorldProp("bldg_manor_se", PropType.BUILDING_BLUE_SHOP, MapId.ROSWALL_COURTYARD, 784f, 550f, "Guest Villa", angle = PropAngle.ISO_SW),
+        WorldProp("tree_manor_w", PropType.TREE_LUSH, MapId.ROSWALL_COURTYARD, 160f, 240f, "Estate Birch", variant = 1),
+        WorldProp("tree_manor_e", PropType.TREE_LUSH, MapId.ROSWALL_COURTYARD, 800f, 240f, "Estate Oak", variant = 0),
         WorldProp("fountain_manor", PropType.FOUNTAIN_PLAZA, MapId.ROSWALL_COURTYARD, 480f, 260f, "Manor Fountain"),
         WorldProp("portal_manor_forest", PropType.DOOR_PORTAL, MapId.ROSWALL_COURTYARD, 32f, 320f, "Exit to Forest Trail", MapId.FOREST_PATH, 936f, 192f),
         WorldProp("crystal_manor", PropType.SAVE_CRYSTAL, MapId.ROSWALL_COURTYARD, 480f, 184f, "Manor Save Crystal"),

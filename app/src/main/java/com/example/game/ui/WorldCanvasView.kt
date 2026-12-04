@@ -31,6 +31,7 @@ import com.example.game.graphics.PixelArtSprites
 import com.example.game.graphics.SpriteImageLoader
 import com.example.game.graphics.WorldMaps
 import com.example.game.model.AnimState
+import com.example.game.model.CombatActionState
 import com.example.game.model.Direction8
 import com.example.game.model.EnemyArchetype
 import com.example.game.model.NpcId
@@ -151,8 +152,15 @@ fun WorldCanvasView(
                     if (npc.mapId != engine.currentMapId) continue
                     val n = npc
                     renderList.add(RenderEntry(n.y) {
+                        val npcState = if (n.isMoving) AnimState.WALK else AnimState.IDLE
                         val frame = (n.animTime * 6f).toInt()
-                        val spriteImg = PixelArtSprites.getNpcSpriteImage(n.id)
+                        val animFrames = PixelArtSprites.getNpcAnimFrames(n.id)
+                        val spriteImg = animFrames?.let {
+                            when (npcState) {
+                                AnimState.WALK -> if ((frame and 1) == 0) it.runA else it.runB
+                                else -> it.idle
+                            }
+                        }
                         val fallbackBmp = if (spriteImg == null) PixelArtSprites.getNpcFrame(n.id, n.facing, n.isMoving, frame) else null
                         val targetH = when (n.id) {
                             NpcId.PUCK -> 28f
@@ -165,12 +173,13 @@ fun WorldCanvasView(
                             x = n.x,
                             y = n.y,
                             facing = n.facing,
-                            animState = if (n.isMoving) AnimState.WALK else AnimState.IDLE,
+                            animState = npcState,
                             animTime = n.animTime,
                             attackProgress = 0f,
                             isHurt = false,
                             isBlocking = false,
                             spriteImg = spriteImg,
+                            hasMultiFrame = animFrames?.isMultiFrame == true,
                             fallbackBitmap = fallbackBmp,
                             targetHeight = targetH,
                             isFloating = n.id == NpcId.PUCK
@@ -193,19 +202,26 @@ fun WorldCanvasView(
                     val e = enemy
                     renderList.add(RenderEntry(e.y) {
                         val isWindup = e.attackWindup > 0f
-                        val frame = if (isWindup) (e.animTime * 11f).toInt() else (e.animTime * 7f).toInt()
+                        val frame = if (isWindup) (e.animTime * 11f).toInt() else (e.animTime * 8f).toInt()
                         val eState = when {
                             e.hurtTimer > 0f -> AnimState.HURT
                             isWindup -> AnimState.ATTACK
                             else -> AnimState.WALK
                         }
                         val atkProg = if (isWindup) (1f - (e.attackWindup / 0.45f).coerceIn(0f, 1f)) else 0f
-                        val spriteImg = PixelArtSprites.getEnemySpriteImage(e.archetype)
+                        val animFrames = PixelArtSprites.getEnemyAnimFrames(e.archetype)
+                        val spriteImg = animFrames?.let {
+                            when (eState) {
+                                AnimState.ATTACK -> it.attack
+                                AnimState.WALK -> if ((frame and 1) == 0) it.runA else it.runB
+                                else -> it.idle
+                            }
+                        }
                         val fallbackBmp = if (spriteImg == null) {
                             PixelArtSprites.getEnemyFrame(e.archetype, e.facing, e.hurtTimer > 0f, isWindup, frame)
                         } else null
                         val targetH = when (e.archetype) {
-                            EnemyArchetype.WOLGARM_PUP -> 44f
+                            EnemyArchetype.WOLGARM_PUP -> 42f
                             EnemyArchetype.SLUM_BRUTE -> 54f
                             else -> 48f
                         }
@@ -219,6 +235,7 @@ fun WorldCanvasView(
                             isHurt = e.hurtTimer > 0f,
                             isBlocking = false,
                             spriteImg = spriteImg,
+                            hasMultiFrame = animFrames?.isMultiFrame == true,
                             fallbackBitmap = fallbackBmp,
                             targetHeight = targetH
                         )
@@ -237,15 +254,23 @@ fun WorldCanvasView(
 
                 val p = engine.player
                 renderList.add(RenderEntry(p.y) {
-                    val atkProg = if (p.animState == AnimState.ATTACK) {
-                        1f - (p.attackAnimTimer / 0.28f).coerceIn(0f, 1f)
-                    } else 0f
-                    val frame = if (p.animState == AnimState.ATTACK) {
-                        (atkProg * 3.99f).toInt().coerceIn(0, 3)
-                    } else {
-                        (p.animTime * 8f).toInt()
+                    val poseIdx = engine.combatController.resolvePlayerPoseIndex(p)
+                    val atkProg = when (p.combatActionState) {
+                        CombatActionState.ATTACK_WINDUP -> 0.16f
+                        CombatActionState.ATTACK_STRIKE -> 0.55f
+                        CombatActionState.ATTACK_RECOVERY -> 0.88f
+                        else -> if (p.animState == AnimState.ATTACK) 1f - (p.attackAnimTimer / 0.28f).coerceIn(0f, 1f) else 0f
                     }
-                    val spriteImg = PixelArtSprites.getPlayerSpriteImage(p.activeCharacter)
+                    val frame = if (p.animState == AnimState.ATTACK) (atkProg * 3.99f).toInt().coerceIn(0, 3) else (p.animTime * 8f).toInt()
+                    val animFrames = PixelArtSprites.getPlayerAnimFrames(p.activeCharacter)
+                    val spriteImg = animFrames?.let {
+                        when (poseIdx) {
+                            3 -> it.attack
+                            1 -> it.runA
+                            2 -> it.runB
+                            else -> it.idle
+                        }
+                    }
                     val fallbackBmp = if (spriteImg == null) {
                         PixelArtSprites.getPlayerFrame(p.activeCharacter, p.facing, p.animState, frame)
                     } else null
@@ -260,6 +285,7 @@ fun WorldCanvasView(
                         isHurt = p.hurtTimer > 0f,
                         isBlocking = p.isBlocking,
                         spriteImg = spriteImg,
+                        hasMultiFrame = animFrames?.isMultiFrame == true,
                         fallbackBitmap = fallbackBmp,
                         targetHeight = targetH
                     )
@@ -508,6 +534,7 @@ private fun DrawScope.drawCharacterSprite(
     isHurt: Boolean,
     isBlocking: Boolean,
     spriteImg: SpriteImageLoader.LoadedSprite?,
+    hasMultiFrame: Boolean,
     fallbackBitmap: ImageBitmap?,
     targetHeight: Float,
     isFloating: Boolean = false
@@ -550,14 +577,19 @@ private fun DrawScope.drawCharacterSprite(
     when (animState) {
         AnimState.IDLE -> {
             val breath = sin(animTime * 3.8f)
-            scaleY = 1f + 0.025f * breath
-            scaleX = 1f - 0.015f * breath
+            scaleY = 1f + 0.02f * breath
+            scaleX = 1f - 0.012f * breath
         }
         AnimState.WALK, AnimState.RUN -> {
             val freq = if (animState == AnimState.RUN) 16f else 10.5f
             val hop = abs(sin(animTime * freq))
-            offsetY -= hop * (if (animState == AnimState.RUN) 4.2f else 2.6f)
-            tiltDeg = sin(animTime * freq) * (if (animState == AnimState.RUN) 5.5f else 3.2f)
+            if (hasMultiFrame) {
+                // Genuine multi-frame strips already animate leg/arm stride cleanly; keep vertical bounce crisp & subtle
+                offsetY -= hop * (if (animState == AnimState.RUN) 2.1f else 1.1f)
+            } else {
+                offsetY -= hop * (if (animState == AnimState.RUN) 4.2f else 2.6f)
+                tiltDeg = sin(animTime * freq) * (if (animState == AnimState.RUN) 5.5f else 3.2f)
+            }
             if (animState == AnimState.RUN && hop < 0.35f) {
                 drawCircle(
                     color = Color(0x55E8DFC8),
@@ -568,28 +600,29 @@ private fun DrawScope.drawCharacterSprite(
         }
         AnimState.ATTACK -> {
             val lunge = when {
-                attackProgress < 0.22f -> -3.5f
-                attackProgress < 0.58f -> 8.5f
-                attackProgress < 0.84f -> 5.0f
-                else -> 1.5f
+                attackProgress < 0.22f -> -2.5f
+                attackProgress < 0.58f -> 7.0f
+                attackProgress < 0.84f -> 4.0f
+                else -> 1.0f
             }
-            val leanDir = if (wantsRight) 1f else -1f
-            tiltDeg = when {
-                attackProgress < 0.22f -> -7f * leanDir
-                attackProgress < 0.58f -> 9.5f * leanDir
-                attackProgress < 0.84f -> 4.5f * leanDir
-                else -> 0f
+            if (!hasMultiFrame) {
+                val leanDir = if (wantsRight) 1f else -1f
+                tiltDeg = when {
+                    attackProgress < 0.22f -> -7f * leanDir
+                    attackProgress < 0.58f -> 9.5f * leanDir
+                    attackProgress < 0.84f -> 4.5f * leanDir
+                    else -> 0f
+                }
             }
             offsetX += facing.dx * lunge
-            offsetY += facing.dy * lunge - 2f
-            scaleX = 1.05f
-            scaleY = 1.04f
+            offsetY += facing.dy * lunge - 1.2f
+            scaleX = 1.04f
+            scaleY = 1.03f
         }
         AnimState.DODGE -> {
             val leanDir = if (wantsRight) 1f else -1f
-            tiltDeg = 12f * leanDir
+            tiltDeg = 10f * leanDir
             offsetY -= 2.5f
-            // Translucent speed afterimage
             withTransform({
                 translate(x - facing.dx * 9f, y - facing.dy * 9f + offsetY)
                 scale(if (mirrorX) -1f else 1f, 1f, pivot = Offset.Zero)
@@ -643,7 +676,7 @@ private fun DrawScope.drawCharacterSprite(
 }
 
 private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimTime: Float) {
-    val spriteImg = PixelArtSprites.getPropSpriteImage(prop.type)
+    val spriteImg = PixelArtSprites.getPropSpriteImage(prop.type, prop.angle, prop.variant)
     if (spriteImg != null) {
         val aspect = spriteImg.widthPx.toFloat() / spriteImg.heightPx.coerceAtLeast(1).toFloat()
         val (targetH, ySink) = when (prop.type) {
@@ -672,11 +705,13 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
         } else null
 
         withTransform({
-            rotate(swayDeg, pivot = Offset(prop.x, prop.y))
+            translate(prop.x, prop.y)
+            scale(if (spriteImg.mirrorX) -1f else 1f, 1f, pivot = Offset.Zero)
+            rotate(swayDeg, pivot = Offset.Zero)
         }) {
             drawImage(
                 image = spriteImg.bitmap,
-                dstOffset = IntOffset((prop.x - drawW / 2f).toInt(), (prop.y - targetH + ySink).toInt()),
+                dstOffset = IntOffset((-drawW / 2f).toInt(), (-targetH + ySink).toInt()),
                 dstSize = IntSize(drawW.toInt(), targetH.toInt()),
                 colorFilter = tint,
                 filterQuality = FilterQuality.None

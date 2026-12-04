@@ -109,6 +109,29 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
     private var hasAnySaveCache: Boolean = false
 
+    val cutsceneManager = CutsceneManager()
+    val combatController: CombatController = CombatController(
+        onPlaySfx = { audio.playSfx(it) },
+        onShowToast = { showToast(it) },
+        onScreenShake = { dur, mag ->
+            screenShakeTimer = dur
+            screenShakeMag = mag
+        },
+        onHitStop = { hitStopTimer = it },
+        onSpawnEffect = { ef -> effects.add(ef) },
+        onLearnBossPattern = { pat ->
+            memory = memory.copy(bossPatternsLearned = memory.bossPatternsLearned + pat)
+        },
+        onEnemyDefeated = { enemy -> onEnemyDefeated(enemy) },
+        onElsaReinhardFinale = { enemy ->
+            enemy.defeated = true
+            openDialogue(NarrativeDatabase.buildVictoryEpilogueNode())
+        },
+        onPlayerFatalBlow = { sourceDesc ->
+            _hudState.value = _hudState.value.copy(deathCause = sourceDesc)
+        }
+    )
+
     init {
         com.example.game.graphics.PixelArtSprites.init(application.resources)
         viewModelScope.launch {
@@ -146,27 +169,27 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         memory = PersistentMemory(unlockedMechanics = emptySet())
         playTimeSeconds = 0L
         initWorldForLoop(loop = 1, isReset = false)
+        val intro = cutsceneManager.start(CutsceneManager.buildIntroTruckCutscene())
         _hudState.value = _hudState.value.copy(
             screen = ScreenRoute.PLAYING,
-            activeCutscene = NarrativeDatabase.buildIntroTruckCutscene()
+            activeCutscene = intro
         )
         audio.startMusic(currentMapId.ambientTheme)
     }
 
     fun advanceCutscene() {
-        val seq = _hudState.value.activeCutscene ?: return
-        if (seq.slideIndex + 1 < seq.slides.size) {
-            _hudState.value = _hudState.value.copy(
-                activeCutscene = seq.copy(slideIndex = seq.slideIndex + 1)
-            )
-        } else {
-            completeCutscene(seq)
+        val next = cutsceneManager.advance { completed ->
+            completeCutscene(completed)
+        }
+        if (next != null) {
+            _hudState.value = _hudState.value.copy(activeCutscene = next)
         }
     }
 
     fun skipCutscene() {
-        val seq = _hudState.value.activeCutscene ?: return
-        completeCutscene(seq)
+        cutsceneManager.skip { completed ->
+            completeCutscene(completed)
+        }
     }
 
     private fun completeCutscene(seq: com.example.game.model.CutsceneSequence) {
@@ -214,11 +237,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         player.y = if (currentMapId == MapId.ROYAL_PLAZA) 448f else checkpointY
         player.activeCharacter = PlayableCharacterId.SUBARU
         applyCharacterStats(PlayableCharacterId.SUBARU, restoreFull = true)
-        player.animState = AnimState.IDLE
+        combatController.resetPlayerCombatState(player)
         player.facing = Direction8.S
-        player.deadTimer = 0f
-        player.hurtTimer = 0f
-        player.invulnTimer = 0f
 
         worldFlags.clear()
         if (!isReset) {
@@ -360,7 +380,17 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
         // Player death animation countdown -> Return by Death!
         if (player.animState == AnimState.DEAD) {
-            player.deadTimer -= dt
+            combatController.stepPlayer(
+                dt = dt,
+                player = player,
+                map = WorldMaps.getMap(currentMapId),
+                rawMoveX = 0f,
+                rawMoveY = 0f,
+                isSprinting = false,
+                currentMapId = currentMapId,
+                enemies = enemies,
+                autoTargetAssist = settings.value.autoTargetAssist
+            )
             if (player.deadTimer <= 0f) {
                 val cause = _hudState.value.deathCause.ifBlank { "Defeated in Lugunica" }
                 triggerReturnByDeath(cause)
@@ -368,65 +398,35 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Cooldowns & timers
-        if (player.attackCooldown > 0f) player.attackCooldown = (player.attackCooldown - dt).coerceAtLeast(0f)
-        if (player.attackAnimTimer > 0f) player.attackAnimTimer = (player.attackAnimTimer - dt).coerceAtLeast(0f)
-        if (player.specialCooldown > 0f) player.specialCooldown = (player.specialCooldown - dt).coerceAtLeast(0f)
-        if (player.dodgeTimer > 0f) player.dodgeTimer = (player.dodgeTimer - dt).coerceAtLeast(0f)
-        if (player.dodgeCooldown > 0f) player.dodgeCooldown = (player.dodgeCooldown - dt).coerceAtLeast(0f)
-        if (player.invulnTimer > 0f) player.invulnTimer = (player.invulnTimer - dt).coerceAtLeast(0f)
-        if (player.hurtTimer > 0f) player.hurtTimer = (player.hurtTimer - dt).coerceAtLeast(0f)
-
-        // Passive MP & Stamina regeneration
-        if (!isSprinting) {
-            player.stamina = (player.stamina + dt * 24f).coerceAtMost(100f)
-        }
         if (player.mp < player.maxMp) {
-            // Subtle slow mana recovery
             if ((worldAnimTime * 10).toInt() % 15 == 0 && Random.nextFloat() < dt * 2f) {
                 player.mp = (player.mp + 1).coerceAtMost(player.maxMp)
             }
         }
 
-        // Player movement
+        // CombatController handles state machine (Windup -> Strike -> Recovery, Dodge, Block, Hurt), knockback & movement
         val map = WorldMaps.getMap(currentMapId)
         val rawMx = (joyX + keyMoveX).coerceIn(-1f, 1f)
         val rawMy = (joyY + keyMoveY).coerceIn(-1f, 1f)
-        val mag = hypot(rawMx, rawMy)
-        val nx = if (mag > 1f) rawMx / mag else rawMx
-        val ny = if (mag > 1f) rawMy / mag else rawMy
-
-        if (player.dodgeTimer > 0f) {
-            val dashSpeed = player.activeCharacter.speed * 2.35f
-            moveEntityWithCollision(map, player.facing.dx * dashSpeed * dt, player.facing.dy * dashSpeed * dt)
-            player.animState = AnimState.DODGE
-        } else if (mag > 0.12f) {
+        val movedInLocomotion = combatController.stepPlayer(
+            dt = dt,
+            player = player,
+            map = map,
+            rawMoveX = rawMx,
+            rawMoveY = rawMy,
+            isSprinting = isSprinting,
+            currentMapId = currentMapId,
+            enemies = enemies,
+            autoTargetAssist = settings.value.autoTargetAssist
+        )
+        if (movedInLocomotion) {
             val sprintActive = isSprinting && player.stamina > 4f && !player.isBlocking
-            if (sprintActive) player.stamina = (player.stamina - dt * 28f).coerceAtLeast(0f)
-            val speedMult = when {
-                player.isBlocking -> 0.45f
-                sprintActive -> 1.55f
-                else -> 1.0f
-            }
-            val moveSpeed = player.activeCharacter.speed * speedMult
-            moveEntityWithCollision(map, nx * moveSpeed * dt, ny * moveSpeed * dt)
-            player.facing = Direction8.fromVector(nx, ny, player.facing)
-            if (player.hurtTimer <= 0f && player.attackAnimTimer <= 0f) {
-                player.animState = if (sprintActive) AnimState.RUN else AnimState.WALK
-            }
             stepAudioTimer -= dt
             if (stepAudioTimer <= 0f) {
                 stepAudioTimer = if (sprintActive) 0.22f else 0.34f
                 audio.playSfx("step")
             }
-        } else {
-            if (player.hurtTimer <= 0f && player.attackAnimTimer <= 0f) {
-                player.animState = AnimState.IDLE
-            }
         }
-        if (player.hurtTimer > 0f) player.animState = AnimState.HURT
-        else if (player.attackAnimTimer > 0f) player.animState = AnimState.ATTACK
-        player.animTime += dt
 
         // Update NPCs (gentle patrol)
         for (npc in npcs) {
@@ -450,159 +450,21 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Update Enemies & Boss AI
-        tickEnemies(dt, map)
-
-        // Update Combat Effects & Hit Detection
-        tickCombatEffects(dt, map)
+        // Update Enemies, Boss AI, Swept Hit Detection & Knockback via CombatController
+        combatController.tickEnemies(dt, map, player, currentMapId, enemies)
+        combatController.tickCombatEffects(
+            dt = dt,
+            currentMapId = currentMapId,
+            player = player,
+            enemies = enemies,
+            effects = effects,
+            reinhardRecruited = "reinhard_recruited" in worldFlags
+        )
 
         // Update Weather Particles
         tickWeather(dt, map)
 
-        // Check nearby portals / interactables
         syncHud()
-    }
-
-    private fun moveEntityWithCollision(map: com.example.game.graphics.GameMapData, dx: Float, dy: Float) {
-        val half = 7f
-        val nextX = player.x + dx
-        val blockedX = map.isSolidAtWorld(nextX - half, player.y - 3f) ||
-            map.isSolidAtWorld(nextX + half, player.y - 3f) ||
-            map.isSolidAtWorld(nextX - half, player.y + 8f) ||
-            map.isSolidAtWorld(nextX + half, player.y + 8f)
-        if (!blockedX) player.x = nextX.coerceIn(16f, map.worldWidth - 16f)
-
-        val nextY = player.y + dy
-        val blockedY = map.isSolidAtWorld(player.x - half, nextY - 3f) ||
-            map.isSolidAtWorld(player.x + half, nextY - 3f) ||
-            map.isSolidAtWorld(player.x - half, nextY + 8f) ||
-            map.isSolidAtWorld(player.x + half, nextY + 8f)
-        if (!blockedY) player.y = nextY.coerceIn(16f, map.worldHeight - 16f)
-    }
-
-    private fun tickEnemies(dt: Float, map: com.example.game.graphics.GameMapData) {
-        val activeEnemies = enemies.filter { it.mapId == currentMapId && !it.defeated }
-        for (enemy in activeEnemies) {
-            enemy.animTime += dt
-            if (enemy.hurtTimer > 0f) enemy.hurtTimer = (enemy.hurtTimer - dt).coerceAtLeast(0f)
-            if (enemy.attackCooldown > 0f) enemy.attackCooldown = (enemy.attackCooldown - dt).coerceAtLeast(0f)
-
-            // Knockback decay
-            if (hypot(enemy.knockbackX, enemy.knockbackY) > 4f) {
-                val kx = enemy.x + enemy.knockbackX * dt
-                val ky = enemy.y + enemy.knockbackY * dt
-                if (!map.isSolidAtWorld(kx, ky)) {
-                    enemy.x = kx
-                    enemy.y = ky
-                }
-                enemy.knockbackX *= 0.84f
-                enemy.knockbackY *= 0.84f
-            }
-
-            // Boss phase 2 transition
-            if (enemy.archetype == EnemyArchetype.ELSA_BOSS && enemy.phase == 1 && enemy.hp < enemy.maxHp * 0.55f) {
-                enemy.phase = 2
-                enemy.speed *= 1.25f
-                spawnEffect("text", enemy.x, enemy.y - 26f, label = "PHASE 2: COAT SHED!", colorHex = 0xFFE0485A, life = 1.2f)
-                showToast("Elsa shed her cloak—her speed surged!")
-            }
-
-            val dx = player.x - enemy.x
-            val dy = player.y - enemy.y
-            val dist = hypot(dx, dy)
-
-            if (enemy.attackWindup > 0f) {
-                enemy.attackWindup -= dt
-                if (enemy.attackWindup <= 0f) {
-                    // Strike!
-                    val strikeReach = enemy.attackRange + 14f
-                    if (dist <= strikeReach) {
-                        damagePlayer(enemy.attackDamage, "${enemy.name} in ${map.id.displayName}")
-                    }
-                    // Boss lunge spark
-                    if (enemy.archetype == EnemyArchetype.ELSA_BOSS) {
-                        spawnEffect("slash", enemy.x + enemy.facing.dx * 22f, enemy.y + enemy.facing.dy * 22f,
-                            angle = atan2(dy, dx), colorHex = 0xFFA855F7, radius = 34f, fromPlayer = false, life = 0.25f)
-                        audio.playSfx("swing")
-                    }
-                    enemy.attackCooldown = if (enemy.archetype == EnemyArchetype.ELSA_BOSS) 1.05f else 1.45f
-                }
-                continue
-            }
-
-            if (dist < enemy.aggroRange && dist > enemy.attackRange) {
-                val vx = (dx / dist) * enemy.speed * dt
-                val vy = (dy / dist) * enemy.speed * dt
-                if (!map.isSolidAtWorld(enemy.x + vx, enemy.y)) enemy.x += vx
-                if (!map.isSolidAtWorld(enemy.x, enemy.y + vy)) enemy.y += vy
-                enemy.facing = Direction8.fromVector(dx, dy, enemy.facing)
-            } else if (dist <= enemy.attackRange && enemy.attackCooldown <= 0f) {
-                enemy.facing = Direction8.fromVector(dx, dy, enemy.facing)
-                enemy.attackWindup = if (enemy.archetype == EnemyArchetype.ELSA_BOSS) 0.34f else 0.45f
-                spawnEffect("ring", enemy.x, enemy.y, colorHex = 0xFFE0485A, radius = enemy.attackRange, life = enemy.attackWindup)
-            }
-        }
-    }
-
-    private fun tickCombatEffects(dt: Float, map: com.example.game.graphics.GameMapData) {
-        val expired = mutableListOf<CombatEffect>()
-        for (ef in effects) {
-            ef.life -= dt
-            if (ef.life <= 0f) {
-                expired.add(ef)
-                continue
-            }
-            ef.x += ef.vx * dt
-            ef.y += ef.vy * dt
-            if (ef.fromPlayer && ef.damage > 0) {
-                for (enemy in enemies) {
-                    if (enemy.mapId != currentMapId || enemy.defeated || enemy.id in ef.hitIds) continue
-                    val dist = hypot(enemy.x - ef.x, enemy.y - ef.y)
-                    if (dist <= ef.radius + 18f) {
-                        ef.hitIds.add(enemy.id)
-                        applyDamageToEnemy(enemy, ef)
-                    }
-                }
-            }
-        }
-        if (expired.isNotEmpty()) {
-            effects.removeAll(expired.toSet())
-        }
-    }
-
-    private fun applyDamageToEnemy(enemy: EnemyRuntime, ef: CombatEffect) {
-        // Elsa's canon magic-warding coat absorbs ONE magic strike cleanly!
-        if (enemy.archetype == EnemyArchetype.ELSA_BOSS && ef.isMagic && enemy.magicShieldCharges > 0) {
-            enemy.magicShieldCharges--
-            memory = memory.copy(
-                bossPatternsLearned = memory.bossPatternsLearned + "elsa_coat_blocks_one_magic"
-            )
-            spawnEffect("text", enemy.x, enemy.y - 24f, label = "COAT WARDED MAGIC!", colorHex = 0xFFA06BFF, life = 1.0f)
-            showToast("Elsa's coat nullified 1 magic attack! Now her magic ward is broken!")
-            audio.playSfx("yin")
-            return
-        }
-
-        enemy.hp = (enemy.hp - ef.damage).coerceAtLeast(0)
-        enemy.hurtTimer = 0.22f
-        val kAngle = atan2(enemy.y - player.y, enemy.x - player.x)
-        enemy.knockbackX = cos(kAngle) * 140f
-        enemy.knockbackY = sin(kAngle) * 140f
-        hitStopTimer = 0.035f
-        screenShakeTimer = 0.14f
-        screenShakeMag = 4f
-        audio.playSfx("hit")
-        spawnEffect("spark", enemy.x, enemy.y, colorHex = ef.colorHex, radius = 16f, life = 0.22f)
-        spawnEffect("text", enemy.x, enemy.y - 20f, vx = 0f, vy = -28f, label = "-${ef.damage}", colorHex = 0xFFFFE58F, life = 0.6f)
-
-        if (enemy.hp <= 0) {
-            onEnemyDefeated(enemy)
-        } else if (enemy.archetype == EnemyArchetype.ELSA_BOSS && enemy.hp <= enemy.maxHp * 0.2f && "reinhard_recruited" in worldFlags) {
-            // Loop 4 Canon Climax: Felt brings Reinhard!
-            enemy.defeated = true
-            audio.playSfx("heal")
-            openDialogue(NarrativeDatabase.buildVictoryEpilogueNode())
-        }
     }
 
     private fun onEnemyDefeated(enemy: EnemyRuntime) {
@@ -627,155 +489,28 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         val ui = _hudState.value
         if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) return
         if ("COMBAT" !in memory.unlockedMechanics) return
-        if (player.attackCooldown > 0f || player.animState == AnimState.DEAD) return
-
-        val char = player.activeCharacter
-        player.attackCooldown = if (char == PlayableCharacterId.RAM) 0.28f else 0.36f
-        player.attackAnimTimer = 0.28f
-
-        // Optional auto-target assist toward nearest enemy in front
-        var dirX = player.facing.dx
-        var dirY = player.facing.dy
-        if (settings.value.autoTargetAssist) {
-            val nearest = enemies.filter { it.mapId == currentMapId && !it.defeated }
-                .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
-            if (nearest != null && hypot(nearest.x - player.x, nearest.y - player.y) < 140f) {
-                val d = hypot(nearest.x - player.x, nearest.y - player.y).coerceAtLeast(1f)
-                dirX = (nearest.x - player.x) / d
-                dirY = (nearest.y - player.y) / d
-                player.facing = Direction8.fromVector(dirX, dirY, player.facing)
-            }
-        }
-
-        val angle = atan2(dirY, dirX)
-        val dmg = char.attackPower + if (char == PlayableCharacterId.SUBARU) player.equippedWeaponBonus else 0
-
-        when (char) {
-            PlayableCharacterId.SUBARU -> {
-                spawnEffect("slash", player.x + dirX * 24f, player.y + dirY * 24f,
-                    angle = angle, damage = dmg, colorHex = 0xFFF57C2A, radius = 28f, isMagic = false, life = 0.22f)
-                audio.playSfx("swing")
-            }
-            PlayableCharacterId.EMILIA -> {
-                spawnEffect("ice", player.x + dirX * 16f, player.y + dirY * 16f,
-                    vx = dirX * 260f, vy = dirY * 260f, angle = angle,
-                    damage = dmg, colorHex = 0xFF7BE3FF, radius = 18f, isMagic = true, life = 0.55f)
-                audio.playSfx("ice")
-            }
-            PlayableCharacterId.REM -> {
-                spawnEffect("slash", player.x + dirX * 28f, player.y + dirY * 28f,
-                    angle = angle, damage = dmg, colorHex = 0xFF5FA8FF, radius = 38f, isMagic = false, life = 0.26f)
-                audio.playSfx("swing")
-            }
-            PlayableCharacterId.RAM -> {
-                spawnEffect("wind", player.x + dirX * 16f, player.y + dirY * 16f,
-                    vx = dirX * 290f, vy = dirY * 290f, angle = angle,
-                    damage = dmg, colorHex = 0xFFFF82B2, radius = 20f, isMagic = true, life = 0.45f)
-                audio.playSfx("wind")
-            }
-            PlayableCharacterId.BEATRICE -> {
-                spawnEffect("yin", player.x + dirX * 16f, player.y + dirY * 16f,
-                    vx = dirX * 230f, vy = dirY * 230f, angle = angle,
-                    damage = dmg, colorHex = 0xFFD06BFF, radius = 22f, isMagic = true, life = 0.65f)
-                audio.playSfx("yin")
-            }
-        }
+        combatController.triggerAttack(player)
     }
 
     fun triggerPlayerSpecial() {
         val ui = _hudState.value
         if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) return
         if ("MAGIC" !in memory.unlockedMechanics) return
-        if (player.specialCooldown > 0f || player.animState == AnimState.DEAD) return
-
-        val char = player.activeCharacter
-        if (player.mp < char.specialCost) {
-            showToast("Not enough MP for ${char.specialName}!")
-            return
+        if (combatController.triggerSpecial(player)) {
+            syncHud()
         }
-        player.mp -= char.specialCost
-        player.specialCooldown = 2.6f
-        player.attackAnimTimer = 0.32f
-
-        when (char) {
-            PlayableCharacterId.SUBARU -> {
-                // Shamac smoke field: stuns/knocks back & small Yin damage
-                spawnEffect("yin", player.x, player.y, damage = 18, colorHex = 0xFF7B3FE4, radius = 64f, isMagic = true, life = 0.6f)
-                showToast("Subaru cast Shamac!")
-                audio.playSfx("yin")
-            }
-            PlayableCharacterId.EMILIA -> {
-                // Icicle Barrage: 5-way fan!
-                val baseAngle = atan2(player.facing.dy, player.facing.dx)
-                for (offset in listOf(-0.45f, -0.22f, 0f, 0.22f, 0.45f)) {
-                    val a = baseAngle + offset
-                    spawnEffect("ice", player.x, player.y, vx = cos(a) * 250f, vy = sin(a) * 250f,
-                        angle = a, damage = 26, colorHex = 0xFF7BE3FF, radius = 20f, isMagic = true, life = 0.65f)
-                }
-                audio.playSfx("ice")
-            }
-            PlayableCharacterId.REM -> {
-                // Huma Surge: heals self + water burst!
-                player.hp = (player.hp + 35).coerceAtMost(player.maxHp)
-                spawnEffect("water", player.x, player.y, damage = 42, colorHex = 0xFF5FA8FF, radius = 68f, isMagic = true, life = 0.55f)
-                audio.playSfx("water")
-            }
-            PlayableCharacterId.RAM -> {
-                // El Fura Cyclone: 8-way wind blades!
-                for (i in 0 until 8) {
-                    val a = (i * Math.PI / 4.0).toFloat()
-                    spawnEffect("wind", player.x, player.y, vx = cos(a) * 240f, vy = sin(a) * 240f,
-                        angle = a, damage = 28, colorHex = 0xFFFF82B2, radius = 22f, isMagic = true, life = 0.55f)
-                }
-                audio.playSfx("wind")
-            }
-            PlayableCharacterId.BEATRICE -> {
-                // Minya Crystal Burst
-                spawnEffect("yin", player.x, player.y, damage = 58, colorHex = 0xFFD06BFF, radius = 84f, isMagic = true, life = 0.7f)
-                screenShakeTimer = 0.25f
-                screenShakeMag = 6f
-                audio.playSfx("yin")
-            }
-        }
-        syncHud()
     }
 
     fun triggerDodge() {
         val ui = _hudState.value
         if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) return
         if ("DODGE" !in memory.unlockedMechanics) return
-        if (player.dodgeCooldown > 0f || player.stamina < 18f) return
-        player.stamina -= 18f
-        player.dodgeTimer = 0.20f
-        player.dodgeCooldown = 0.55f
-        player.invulnTimer = 0.28f
-        spawnEffect("spark", player.x, player.y, colorHex = 0xFFE8E4F5, radius = 14f, life = 0.2f)
-        audio.playSfx("wind")
+        combatController.triggerDodge(player)
     }
 
     fun setBlocking(blocking: Boolean) {
         if (blocking && "COMBAT" !in memory.unlockedMechanics) return
-        player.isBlocking = blocking
-        syncHud()
-    }
-
-    private fun damagePlayer(amount: Int, sourceDescription: String) {
-        if (player.invulnTimer > 0f || player.animState == AnimState.DEAD) return
-        val finalDmg = if (player.isBlocking) (amount * 0.3f).toInt().coerceAtLeast(2) else amount
-        player.hp = (player.hp - finalDmg).coerceAtLeast(0)
-        player.hurtTimer = 0.28f
-        player.invulnTimer = 0.55f
-        screenShakeTimer = 0.20f
-        screenShakeMag = 6f
-        audio.playSfx("hurt")
-        spawnEffect("text", player.x, player.y - 24f, vy = -25f, label = "-$finalDmg", colorHex = 0xFFE0485A, life = 0.65f)
-
-        if (player.hp <= 0) {
-            player.animState = AnimState.DEAD
-            player.deadTimer = 1.15f
-            _hudState.value = _hudState.value.copy(deathCause = sourceDescription)
-            audio.playSfx("rbd")
-        }
+        combatController.setBlocking(player, blocking)
         syncHud()
     }
 
@@ -935,6 +670,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, worldFlags, memory, false))
         } else if (target == MapId.LOOT_CELLAR && memory.loopCount >= 4 && "elsa_boss_started" !in worldFlags && "epilogue_completed" !in memory.permanentFlags) {
             openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ELSA, memory.loopCount, worldFlags, memory, false))
+        } else if (target == MapId.ROSWALL_COURTYARD && "manor_cutscene_seen" !in memory.permanentFlags) {
+            memory = memory.copy(permanentFlags = memory.permanentFlags + "manor_cutscene_seen")
+            val seq = cutsceneManager.start(CutsceneManager.buildManorArrivalCutscene())
+            _hudState.value = _hudState.value.copy(activeCutscene = seq)
         }
         syncHud()
     }
@@ -1051,6 +790,11 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
         if ("alley_rescued" in worldFlags) {
             unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"), "Spirit Arts & Party Switch unlocked!")
+            if ("alley_rescue_cutscene_seen" !in memory.permanentFlags) {
+                memory = memory.copy(permanentFlags = memory.permanentFlags + "alley_rescue_cutscene_seen")
+                val rescueSeq = cutsceneManager.start(CutsceneManager.buildAlleyRescueCutscene(isEmiliaNameKnown()))
+                _hudState.value = _hudState.value.copy(activeCutscene = rescueSeq)
+            }
         }
 
         if (node.onFinishTriggerDeath != null) {
@@ -1066,9 +810,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             npcs.addAll(WorldMaps.initialNpcs(memory.loopCount, memory.permanentFlags))
             quests = NarrativeDatabase.initialQuests(memory.loopCount, memory).toMutableList()
             relationships = NarrativeDatabase.initialRelationships(memory).toMutableMap()
-            _hudState.value = _hudState.value.copy(
-                activeCutscene = NarrativeDatabase.buildNameRevealCutscene()
-            )
+            val revealSeq = cutsceneManager.start(CutsceneManager.buildNameRevealCutscene())
+            _hudState.value = _hudState.value.copy(activeCutscene = revealSeq)
             autoSaveQuick()
         }
         syncHud()

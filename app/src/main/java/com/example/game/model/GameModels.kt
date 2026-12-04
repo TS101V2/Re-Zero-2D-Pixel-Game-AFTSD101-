@@ -117,7 +117,17 @@ data class PlayerRuntime(
     var isBlocking: Boolean = false,
     var hurtTimer: Float = 0f,
     var deadTimer: Float = 0f,
-    var equippedWeaponBonus: Int = 0
+    var equippedWeaponBonus: Int = 0,
+    var combatActionState: CombatActionState = CombatActionState.LOCOMOTION,
+    var combatStateTimer: Float = 0f,
+    var combatStateDuration: Float = 0f,
+    var comboStep: Int = 0,
+    var comboWindowTimer: Float = 0f,
+    var comboQueued: Boolean = false,
+    var activeHitFired: Boolean = false,
+    var pendingAttackIsSpecial: Boolean = false,
+    var knockbackX: Float = 0f,
+    var knockbackY: Float = 0f
 )
 
 data class NpcScheduleSpot(
@@ -185,7 +195,9 @@ data class WorldProp(
     var opened: Boolean = false,
     val rewardItemId: String? = null,
     val rewardCoins: Int = 0,
-    val infoText: String? = null
+    val infoText: String? = null,
+    val angle: PropAngle = PropAngle.ISO_SW,
+    val variant: Int = 0
 )
 
 data class CombatEffect(
@@ -236,8 +248,18 @@ enum class CutsceneVisualKind {
     COMIC_AFTER_HIT,
     PLAZA_ARRIVAL,
     ALLEY_RESCUE,
+    MANOR_ARRIVAL,
     NAME_REVEAL
 }
+
+@Immutable
+data class ComicPanelItem(
+    val visualKind: CutsceneVisualKind,
+    val sfxBurst: String = "",
+    val borderHex: Long = 0xFFFFFFFF,
+    val portraitNpc: NpcId? = null,
+    val isSubaru: Boolean = false
+)
 
 @Immutable
 data class CutsceneSlide(
@@ -248,7 +270,9 @@ data class CutsceneSlide(
     val isComicPage: Boolean = false,
     val showFlashOnEnter: Boolean = false,
     val portraitNpc: NpcId? = null,
-    val isSubaru: Boolean = false
+    val isSubaru: Boolean = false,
+    val sfxBurst: String = "",
+    val comicPanels: List<ComicPanelItem> = emptyList()
 )
 
 @Immutable

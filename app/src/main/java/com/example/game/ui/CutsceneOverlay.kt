@@ -30,16 +30,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.model.ComicPanelItem
 import com.example.game.model.CutsceneSequence
 import com.example.game.model.CutsceneVisualKind
+import com.example.game.model.NpcId
 import com.example.ui.theme.CrimsonBlood
 import com.example.ui.theme.EmiliaIce
 import com.example.ui.theme.SubaruOrange
@@ -70,50 +74,53 @@ fun CutsceneOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Color(0xFF06060D))
             .clickable { onAdvance() }
             .testTag("cutscene_overlay")
     ) {
-        val bgRes = when (slide.visualKind) {
-            CutsceneVisualKind.TRUCK_PANIC -> R.drawable.img_cutscene_truck_panic_1796396968870
-            CutsceneVisualKind.TRUCK_IMPACT -> R.drawable.img_cutscene_truck_impact_1796396969669
-            CutsceneVisualKind.COMIC_AFTER_HIT -> R.drawable.img_cutscene_comic_panic_1796396971487
-            CutsceneVisualKind.PLAZA_ARRIVAL -> R.drawable.img_cutscene_plaza_arrival_1796396970533
-            CutsceneVisualKind.ALLEY_RESCUE, CutsceneVisualKind.NAME_REVEAL -> R.drawable.img_hero_banner
-        }
-
-        Image(
-            painter = painterResource(id = bgRes),
-            contentDescription = slide.title,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = zoomAnim.value
-                    scaleY = zoomAnim.value
-                },
-            contentScale = if (slide.isComicPage) ContentScale.Fit else ContentScale.Crop
-        )
-
-        // Character spotlight for story dialogue cutscenes (e.g. Emilia true name reveal)
-        if (slide.visualKind == CutsceneVisualKind.NAME_REVEAL || slide.visualKind == CutsceneVisualKind.ALLEY_RESCUE) {
-            Box(
+        if (slide.comicPanels.isNotEmpty()) {
+            // Multi-panel comic book gutter layout powered by CutsceneManager panels
+            ComicMultiPanelPage(
+                panels = slide.comicPanels,
+                zoom = zoomAnim.value
+            )
+        } else {
+            val bgRes = drawableForVisual(slide.visualKind)
+            Image(
+                painter = painterResource(id = bgRes),
+                contentDescription = slide.title,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x88080D24)),
-                contentAlignment = Alignment.Center
+                    .graphicsLayer {
+                        scaleX = zoomAnim.value
+                        scaleY = zoomAnim.value
+                    },
+                contentScale = if (slide.isComicPage) ContentScale.Fit else ContentScale.Crop
+            )
+
+            if (slide.visualKind == CutsceneVisualKind.NAME_REVEAL ||
+                slide.visualKind == CutsceneVisualKind.ALLEY_RESCUE ||
+                slide.visualKind == CutsceneVisualKind.MANOR_ARRIVAL
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_portrait_emilia),
-                    contentDescription = slide.speaker,
+                Box(
                     modifier = Modifier
-                        .fillMaxHeight(0.86f)
-                        .padding(bottom = 84.dp),
-                    contentScale = ContentScale.Fit
-                )
+                        .fillMaxSize()
+                        .background(Color(0x88080D24)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val portraitRes = portraitForNpc(slide.portraitNpc)
+                    Image(
+                        painter = painterResource(id = portraitRes),
+                        contentDescription = slide.speaker,
+                        modifier = Modifier
+                            .fillMaxHeight(0.84f)
+                            .padding(bottom = 84.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
             }
         }
 
-        // Bold Comic-Book Frame Border when showing comic panel page
         if (slide.isComicPage) {
             Box(
                 modifier = Modifier
@@ -132,12 +139,12 @@ fun CutsceneOverlay(
                     Brush.verticalGradient(
                         0.0f to Color(0x44030714),
                         0.55f to Color.Transparent,
-                        1.0f to Color(0xD9030714)
+                        1.0f to Color(0xDD030714)
                     )
                 )
         )
 
-        // Top Bar: Scene Banner + Slide Counter + Skip
+        // Top Bar: Scene Banner + Comic SFX Burst + Slide Counter + Skip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -146,15 +153,23 @@ fun CutsceneOverlay(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RetroPixelBox(
-                borderColor = if (slide.isComicPage) CrimsonBlood else RetroPixelGold,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "${slide.title}  [${cutscene.slideIndex + 1}/${cutscene.slides.size}]",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (slide.isComicPage) SubaruOrange else RetroPixelGold
-                )
+                RetroPixelBox(
+                    borderColor = if (slide.isComicPage) CrimsonBlood else RetroPixelGold,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "${slide.title}  [${cutscene.slideIndex + 1}/${cutscene.slides.size}]",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (slide.isComicPage) SubaruOrange else RetroPixelGold
+                    )
+                }
+                if (slide.sfxBurst.isNotBlank()) {
+                    ComicSfxBurstBadge(text = slide.sfxBurst)
+                }
             }
 
             RetroPixelButton(
@@ -225,4 +240,107 @@ fun CutsceneOverlay(
             )
         }
     }
+}
+
+@Composable
+private fun ComicMultiPanelPage(
+    panels: List<ComicPanelItem>,
+    zoom: Float
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(start = 18.dp, end = 18.dp, top = 56.dp, bottom = 124.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        panels.forEachIndexed { idx, panel ->
+            val weight = if (panels.size == 3 && idx == 1) 1.45f else 1f
+            val borderCol = Color(panel.borderHex)
+            Box(
+                modifier = Modifier
+                    .weight(weight)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF0A0D1D))
+                    .border(3.5.dp, Color.White, RoundedCornerShape(4.dp))
+                    .border(1.5.dp, borderCol, RoundedCornerShape(4.dp))
+            ) {
+                Image(
+                    painter = painterResource(id = drawableForVisual(panel.visualKind)),
+                    contentDescription = panel.sfxBurst,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                        },
+                    contentScale = ContentScale.Crop
+                )
+                if (panel.isSubaru || panel.portraitNpc != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x55080D22)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val res = if (panel.isSubaru) R.drawable.img_portrait_subaru else portraitForNpc(panel.portraitNpc)
+                        val desc = if (panel.isSubaru) "Subaru Natsuki" else panel.portraitNpc?.displayName.orEmpty()
+                        Image(
+                            painter = painterResource(id = res),
+                            contentDescription = desc,
+                            modifier = Modifier.fillMaxHeight(0.85f),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+                if (panel.sfxBurst.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        ComicSfxBurstBadge(text = panel.sfxBurst)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComicSfxBurstBadge(text: String) {
+    Box(
+        modifier = Modifier
+            .graphicsLayer { rotationZ = -6f }
+            .background(Color(0xFFFFD43B), RoundedCornerShape(4.dp))
+            .border(2.dp, Color.Black, RoundedCornerShape(4.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color(0xFFB71C1C)
+        )
+    }
+}
+
+private fun drawableForVisual(kind: CutsceneVisualKind): Int = when (kind) {
+    CutsceneVisualKind.TRUCK_PANIC -> R.drawable.img_cutscene_truck_panic_1796396968870
+    CutsceneVisualKind.TRUCK_IMPACT -> R.drawable.img_cutscene_truck_impact_1796396969669
+    CutsceneVisualKind.COMIC_AFTER_HIT -> R.drawable.img_cutscene_comic_panic_1796396971487
+    CutsceneVisualKind.PLAZA_ARRIVAL -> R.drawable.img_cutscene_plaza_arrival_1796396970533
+    CutsceneVisualKind.ALLEY_RESCUE,
+    CutsceneVisualKind.MANOR_ARRIVAL,
+    CutsceneVisualKind.NAME_REVEAL -> R.drawable.img_hero_banner
+}
+
+private fun portraitForNpc(npcId: NpcId?): Int = when (npcId) {
+    NpcId.REM -> R.drawable.img_portrait_rem
+    NpcId.RAM -> R.drawable.img_portrait_ram
+    NpcId.BEATRICE -> R.drawable.img_portrait_beatrice
+    NpcId.FELT -> R.drawable.img_portrait_felt
+    NpcId.REINHARD -> R.drawable.img_portrait_reinhard
+    NpcId.ELSA -> R.drawable.img_portrait_elsa
+    else -> R.drawable.img_portrait_emilia
 }

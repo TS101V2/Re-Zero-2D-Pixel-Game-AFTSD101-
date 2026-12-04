@@ -747,54 +747,9 @@ object NarrativeDatabase {
         onFinishUnlockCharacter = PlayableCharacterId.EMILIA
     )
 
-    fun buildIntroTruckCutscene(): CutsceneSequence = CutsceneSequence(
-        id = "intro_isekai_truck",
-        slides = listOf(
-            CutsceneSlide(
-                title = "CONVENIENCE STORE NIGHT — EARTH",
-                speaker = "SUBARU NATSUKI",
-                caption = "Just a normal late-night convenience store run... Huh?! Why are those truck headlights coming straight onto the sidewalk—WAIT, STOP!!",
-                visualKind = CutsceneVisualKind.TRUCK_PANIC,
-                isSubaru = true
-            ),
-            CutsceneSlide(
-                title = "SKRRT!! CRASH!!",
-                speaker = "DELIVERY TRUCK DIV677",
-                caption = "Tires screech across wet asphalt as crates burst from the skidding box truck in a blinding golden impact flash!",
-                visualKind = CutsceneVisualKind.TRUCK_IMPACT,
-                showFlashOnEnter = true
-            ),
-            CutsceneSlide(
-                title = "COMIC AFTERMATH — MID-AIR PANIC",
-                speaker = "SUBARU NATSUKI",
-                caption = "My corn soup chips! My silver flip phone! Wait—why am I spinning in slow motion?! And what are these freezing violet shadows pulling me under—?!",
-                visualKind = CutsceneVisualKind.COMIC_AFTER_HIT,
-                isComicPage = true,
-                isSubaru = true
-            ),
-            CutsceneSlide(
-                title = "ROYAL CAPITAL OF LUGUNICA",
-                speaker = "SUBARU NATSUKI",
-                caption = "...Whoa! No hospital... cobblestone plazas... giant dragon-lizards?! Am I—did I actually get summoned to another world?! Let's ask around!",
-                visualKind = CutsceneVisualKind.PLAZA_ARRIVAL,
-                isSubaru = true
-            )
-        ),
-        onFinishToast = "Welcome to Lugunica! Move with the stick and talk to Kadomon."
-    )
+    fun buildIntroTruckCutscene(): CutsceneSequence =
+        com.example.game.engine.CutsceneManager.buildIntroTruckCutscene()
 
-    fun buildNameRevealCutscene(): CutsceneSequence = CutsceneSequence(
-        id = "emilia_name_reveal",
-        slides = listOf(
-            CutsceneSlide(
-                title = "TRUE NAME REVEALED",
-                speaker = "EMILIA",
-                caption = "I owe you everything, Subaru. Calling myself 'Satella' was unfair—my true name is Emilia. Let's walk together toward Roswaal Manor!",
-                visualKind = CutsceneVisualKind.NAME_REVEAL,
-                portraitNpc = NpcId.EMILIA
-            )
-        ),
-        onFinishMemoryFlag = "emilia_name_known",
-        onFinishToast = "Emilia's true name revealed! Travel east to Roswaal Manor."
-    )
+    fun buildNameRevealCutscene(): CutsceneSequence =
+        com.example.game.engine.CutsceneManager.buildNameRevealCutscene()
 }

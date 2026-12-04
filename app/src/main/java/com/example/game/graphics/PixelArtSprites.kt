@@ -29,6 +29,27 @@ object PixelArtSprites {
         SpriteImageLoader.init(resources)
     }
 
+    fun getPlayerAnimFrames(charId: PlayableCharacterId): SpriteImageLoader.CharacterAnimFrames? =
+        SpriteImageLoader.getCharacterAnimFrames(charId.name)
+
+    fun getNpcAnimFrames(npcId: NpcId): SpriteImageLoader.CharacterAnimFrames? {
+        val key = when (npcId) {
+            NpcId.TON, NpcId.CHIN, NpcId.KAN -> "THUG"
+            else -> npcId.name
+        }
+        return SpriteImageLoader.getCharacterAnimFrames(key)
+    }
+
+    fun getEnemyAnimFrames(archetype: EnemyArchetype): SpriteImageLoader.CharacterAnimFrames? {
+        val key = when (archetype) {
+            EnemyArchetype.ELSA_BOSS -> "ELSA"
+            EnemyArchetype.SLUM_BRUTE -> "SLUM_BRUTE"
+            EnemyArchetype.ALLEY_THUG -> "THUG"
+            EnemyArchetype.WOLGARM_PUP -> "WOLGARM_PUP"
+        }
+        return SpriteImageLoader.getCharacterAnimFrames(key)
+    }
+
     fun getPlayerSpriteImage(charId: PlayableCharacterId): SpriteImageLoader.LoadedSprite? =
         SpriteImageLoader.getCharacterImage(charId.name)
 
@@ -50,8 +71,12 @@ object PixelArtSprites {
         return SpriteImageLoader.getCharacterImage(key)
     }
 
-    fun getPropSpriteImage(type: PropType): SpriteImageLoader.LoadedSprite? =
-        SpriteImageLoader.getPropImage(type)
+    fun getPropSpriteImage(
+        type: PropType,
+        angle: com.example.game.model.PropAngle = com.example.game.model.PropAngle.ISO_SW,
+        variant: Int = 0
+    ): SpriteImageLoader.LoadedSprite? =
+        SpriteImageLoader.getPropImage(type, angle, variant)
 
     fun getPlayerFrame(
         charId: PlayableCharacterId,

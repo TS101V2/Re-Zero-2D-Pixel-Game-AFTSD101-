@@ -118,6 +118,23 @@ enum class AnimState {
     IDLE, WALK, RUN, ATTACK, DODGE, INTERACT, HURT, DEAD
 }
 
+enum class CombatActionState {
+    LOCOMOTION,
+    ATTACK_WINDUP,
+    ATTACK_STRIKE,
+    ATTACK_RECOVERY,
+    DODGE_DASH,
+    BLOCK_STANCE,
+    HURT_RECOIL,
+    DEAD
+}
+
+enum class PropAngle {
+    FRONT,
+    ISO_SW,
+    ISO_SE
+}
+
 enum class QuestStatus {
     ACTIVE, COMPLETED, FAILED_LOOP
 }
