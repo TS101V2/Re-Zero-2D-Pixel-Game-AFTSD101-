@@ -33,18 +33,47 @@ jobs:
           STORE_PASSWORD_INPUT: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD_INPUT: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          fi
+          set -euo pipefail
           STORE_PW="${STORE_PASSWORD_INPUT:-android}"
           KEY_PW="${KEY_PASSWORD_INPUT:-android}"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-          elif [ ! -f my-upload-key.jks ] && [ -f debug.keystore ]; then
+
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "Decoding my-upload-key.jks from KEYSTORE_BASE64 secret."
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > my-upload-key.jks
+            rm -f debug.keystore
+          fi
+
+          if [ ! -f debug.keystore ] && [ -f my-upload-key.jks ]; then
+            echo "Deriving debug.keystore from my-upload-key.jks so debug and release share the same key."
+            keytool -importkeystore \
+              -srckeystore my-upload-key.jks -srcstorepass "$STORE_PW" -srcalias upload -srckeypass "$KEY_PW" \
+              -destkeystore debug.keystore -deststoretype PKCS12 -deststorepass android -destalias androiddebugkey -destkeypass android \
+              -noprompt
+          fi
+
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            echo "Decoding debug.keystore from debug.keystore.base64."
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
+
+          if [ ! -f debug.keystore ]; then
+            echo "Generating unified debug.keystore."
+            keytool -genkeypair -v \
+              -keystore debug.keystore -storetype PKCS12 -storepass android \
+              -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          if [ ! -f my-upload-key.jks ]; then
+            echo "Cloning debug.keystore into my-upload-key.jks."
             keytool -importkeystore \
               -srckeystore debug.keystore -srcstoretype PKCS12 -srcstorepass android -srcalias androiddebugkey -srckeypass android \
-              -destkeystore my-upload-key.jks -deststoretype PKCS12 -deststorepass "$STORE_PW" -destalias upload -destkeypass "$KEY_PW"
+              -destkeystore my-upload-key.jks -deststoretype PKCS12 -deststorepass "$STORE_PW" -destalias upload -destkeypass "$KEY_PW" \
+              -noprompt
           fi
+
+          ls -lh debug.keystore my-upload-key.jks
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
