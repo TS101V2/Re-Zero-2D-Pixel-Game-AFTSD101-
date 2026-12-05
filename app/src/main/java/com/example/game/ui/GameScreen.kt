@@ -341,7 +341,11 @@ private fun GamePlayScreen(
                     }
                 }
 
-                // Top-Center: Retro Region, Objective, Boss Bar & Encounter Bestiary Hint
+                // Top-Center: Boss Bar & Messages take priority at the very top; hide location & quest bars when active to keep view clean
+                val hasActiveBoss = hud.bossName != null && hud.bossMaxHp > 0
+                val hasTopMessage = !hud.toastMessage.isNullOrBlank()
+                val showLocationAndQuest = !hasActiveBoss && !hasTopMessage
+
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -349,60 +353,63 @@ private fun GamePlayScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    RetroPixelBox(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text(
-                            text = "${hud.mapDisplayName.uppercase()} • ${hud.timePhase.label.uppercase()} • ${hud.weather.label.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    val stepPrefix = if (hud.storyStepTotal > 0) {
-                        "[${hud.storyChapterLabel} • ${hud.storyStep}/${hud.storyStepTotal}] "
-                    } else ""
-                    RetroPixelBox(
-                        modifier = Modifier
-                            .widthIn(max = 460.dp)
-                            .clickable { engine.openMenu("QUESTS") }
-                            .testTag("quest_objective_banner"),
-                        borderColor = RetroPixelGold,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "${stepPrefix}▶ ${hud.activeQuestObjective}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = RetroPixelGold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    val crossHint = hud.waypointCrossMapHint
-                    if (!crossHint.isNullOrBlank()) {
-                        RetroPixelBox(
-                            modifier = Modifier
-                                .widthIn(max = 360.dp)
-                                .testTag("quest_cross_map_hint"),
-                            borderColor = EmiliaIce,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
+                    if (showLocationAndQuest) {
+                        RetroPixelBox(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                             Text(
-                                text = "▶ $crossHint",
+                                text = "${hud.mapDisplayName.uppercase()} • ${hud.timePhase.label.uppercase()} • ${hud.weather.label.uppercase()}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = EmiliaIce,
+                                color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        val stepPrefix = if (hud.storyStepTotal > 0) {
+                            "[${hud.storyChapterLabel} • ${hud.storyStep}/${hud.storyStepTotal}] "
+                        } else ""
+                        RetroPixelBox(
+                            modifier = Modifier
+                                .widthIn(max = 460.dp)
+                                .clickable { engine.openMenu("QUESTS") }
+                                .testTag("quest_objective_banner"),
+                            borderColor = RetroPixelGold,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${stepPrefix}▶ ${hud.activeQuestObjective}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RetroPixelGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        val crossHint = hud.waypointCrossMapHint
+                        if (!crossHint.isNullOrBlank()) {
+                            RetroPixelBox(
+                                modifier = Modifier
+                                    .widthIn(max = 360.dp)
+                                    .testTag("quest_cross_map_hint"),
+                                borderColor = EmiliaIce,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "▶ $crossHint",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmiliaIce,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
 
-                    if (hud.bossName != null && hud.bossMaxHp > 0) {
+                    if (hasActiveBoss) {
+                        val bossLabel = hud.bossName.orEmpty()
                         RetroPixelBox(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 420.dp)
+                                .widthIn(max = 440.dp)
                                 .testTag("boss_health_bar"),
                             borderColor = if (hud.bossWinded) RetroPixelGold else CrimsonBlood,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
@@ -414,12 +421,20 @@ private fun GamePlayScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "${hud.bossName.uppercase()}  [P${hud.bossPhase}]",
+                                        text = "${bossLabel.uppercase()}  [P${hud.bossPhase}]",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = CrimsonBlood
+                                        color = CrimsonBlood,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = "${hud.bossHp}/${hud.bossMaxHp}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White
+                                        )
                                         if (hud.bossWinded) {
                                             Text(
                                                 text = "WINDED!",
@@ -447,7 +462,25 @@ private fun GamePlayScreen(
                         }
                     }
 
-                    AnimatedVisibility(visible = hud.encounterHint != null && settings.showMiniHints) {
+                    if (hasTopMessage) {
+                        RetroPixelBox(
+                            modifier = Modifier
+                                .widthIn(max = 460.dp)
+                                .testTag("top_toast_banner"),
+                            borderColor = RetroPixelGold,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = hud.toastMessage.orEmpty(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = hud.encounterHint != null && !hasTopMessage && settings.showMiniHints) {
                         RetroPixelBox(
                             modifier = Modifier
                                 .widthIn(max = 420.dp)
@@ -526,25 +559,7 @@ private fun GamePlayScreen(
             }
         }
 
-        // Toast Notification Banner
-        AnimatedVisibility(
-            visible = hud.toastMessage != null,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .safeDrawingPadding()
-                .padding(top = 76.dp)
-        ) {
-            RetroPixelBox(
-                borderColor = RetroPixelGold,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-            ) {
-                Text(
-                    text = hud.toastMessage.orEmpty(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White
-                )
-            }
-        }
+        // Toast notifications are rendered directly inside the Top-Center HUD column above (replacing location & quest bars while visible).
 
         // Grab-Escape Prompt Bar (centered above touch controls when grabbed by a brute/thug)
         AnimatedVisibility(

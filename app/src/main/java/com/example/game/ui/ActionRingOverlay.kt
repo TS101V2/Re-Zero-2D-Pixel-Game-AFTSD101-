@@ -61,6 +61,7 @@ import com.example.ui.theme.EmiliaIce
 import com.example.ui.theme.EmeraldCrest
 import com.example.ui.theme.SatellaViolet
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -309,24 +310,50 @@ fun ActionRingOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val pressedSlots = activePointers.values.map { it.slot }.toSet()
 
-            // 1. POTION — upper-inner translucent charcoal ring + white pixel flask + count badge
+            // 1. POTION — upper-inner translucent charcoal ring + white pixel flask + count badge + cooldown sweep
             val potCenter = slotCenters.getValue(RingSlot.POTION)
             val potR = slotRadii.getValue(RingSlot.POTION)
             val potPressed = RingSlot.POTION in pressedSlots
             val hasPotion = healItemCount > 0
+            val potOnCd = hud.potionCooldownSec > 0.04f
+            val potCdRatio = if (potOnCd && hud.potionCooldownMax > 0f) {
+                (hud.potionCooldownSec / hud.potionCooldownMax).coerceIn(0f, 1f)
+            } else 0f
             drawDarkArcadeDisc(
                 center = potCenter,
                 radius = potR,
-                pressed = potPressed,
-                rimColor = if (hasPotion) InkWhite.copy(alpha = 0.88f) else InkMuted.copy(alpha = 0.65f),
-                fillColor = if (potPressed) InkCharcoalPressed else Color(0xA6242830),
+                pressed = potPressed && !potOnCd,
+                rimColor = when {
+                    potOnCd -> Color(0xCC9AA3B5)
+                    hasPotion -> InkWhite.copy(alpha = 0.88f)
+                    else -> InkMuted.copy(alpha = 0.65f)
+                },
+                fillColor = if (potPressed && !potOnCd) InkCharcoalPressed else Color(0xA6242830),
                 doubleRim = true
             )
             drawPotionFlaskGlyph(
                 c = potCenter,
                 s = potR * 0.56f,
-                col = if (hasPotion) InkWhite else InkMuted
+                col = if (hasPotion && !potOnCd) InkWhite else InkMuted
             )
+            if (potOnCd) {
+                drawArc(
+                    color = Color(0xBD090C12),
+                    startAngle = -90f,
+                    sweepAngle = 360f * potCdRatio,
+                    useCenter = true,
+                    topLeft = Offset(potCenter.x - potR * 0.90f, potCenter.y - potR * 0.90f),
+                    size = Size(potR * 1.80f, potR * 1.80f)
+                )
+                badgePaint.textSize = (potR * 0.66f).coerceIn(11f, 22f)
+                badgePaint.color = 0xFFFFE082.toInt()
+                drawContext.canvas.nativeCanvas.drawText(
+                    "${ceil(hud.potionCooldownSec).toInt()}s",
+                    potCenter.x,
+                    potCenter.y + badgePaint.textSize * 0.36f,
+                    badgePaint
+                )
+            }
             // Small circular quantity badge overlapping top-right rim
             val bOffX = if (leftHanded) -potR * 0.72f else potR * 0.72f
             val badgeCenter = Offset(potCenter.x + bOffX, potCenter.y - potR * 0.68f)
@@ -344,11 +371,19 @@ fun ActionRingOverlay(
                 badgePaint
             )
 
-            // 2. GUARD / PARRY — middle-left dark ring + crisp double white border + shield glyph
+            // 2. GUARD / PARRY — middle-left dark ring + crisp double white border + shield glyph + post-block cooldown
             val gCenter = slotCenters.getValue(RingSlot.GUARD)
             val gR = slotRadii.getValue(RingSlot.GUARD)
-            val guardHeld = RingSlot.GUARD in pressedSlots || hud.isBlocking
-            val guardRim = if (hud.riposteActive) RetroPixelGold else InkWhite
+            val guardOnCd = hud.guardCooldownSec > 0.04f
+            val guardCdRatio = if (guardOnCd && hud.guardCooldownMax > 0f) {
+                (hud.guardCooldownSec / hud.guardCooldownMax).coerceIn(0f, 1f)
+            } else 0f
+            val guardHeld = !guardOnCd && (RingSlot.GUARD in pressedSlots || hud.isBlocking)
+            val guardRim = when {
+                guardOnCd -> Color(0xCC94A3B8)
+                hud.riposteActive -> RetroPixelGold
+                else -> InkWhite
+            }
             drawDarkArcadeDisc(
                 center = gCenter,
                 radius = gR,
@@ -360,6 +395,7 @@ fun ActionRingOverlay(
             // Outer thin guard stability arc
             drawArc(
                 color = when {
+                    guardOnCd -> Color(0xFF60A5FA)
                     hud.riposteActive -> RetroPixelGold
                     hud.guardRatio < 0.25f -> CrimsonBlood
                     else -> InkWhite.copy(alpha = 0.85f)
@@ -371,8 +407,47 @@ fun ActionRingOverlay(
                 size = Size((gR + 3.5f) * 2f, (gR + 3.5f) * 2f),
                 style = Stroke(width = 3.0f, cap = StrokeCap.Round)
             )
-            drawMonochromeShieldGlyph(gCenter, gR * 0.48f, if (hud.riposteActive) RetroPixelGold else InkWhite)
-            drawTinySubCaption(tinyLabelPaint, if (hud.riposteActive) "PARRY" else "GUARD", gCenter.x, gCenter.y + gR + 11f, gR * 0.34f)
+            drawMonochromeShieldGlyph(
+                gCenter,
+                gR * 0.48f,
+                when {
+                    guardOnCd -> InkMuted
+                    hud.riposteActive -> RetroPixelGold
+                    else -> InkWhite
+                }
+            )
+            if (guardOnCd) {
+                drawArc(
+                    color = Color(0xBD090C12),
+                    startAngle = -90f,
+                    sweepAngle = 360f * guardCdRatio,
+                    useCenter = true,
+                    topLeft = Offset(gCenter.x - gR * 0.90f, gCenter.y - gR * 0.90f),
+                    size = Size(gR * 1.80f, gR * 1.80f)
+                )
+                badgePaint.textSize = (gR * 0.54f).coerceIn(10f, 20f)
+                badgePaint.color = 0xFF7BE3FF.toInt()
+                val tenths = (ceil(hud.guardCooldownSec * 10f).toInt()).coerceAtLeast(1)
+                val cdText = "${tenths / 10}.${tenths % 10}s"
+                drawContext.canvas.nativeCanvas.drawText(
+                    cdText,
+                    gCenter.x,
+                    gCenter.y + badgePaint.textSize * 0.36f,
+                    badgePaint
+                )
+            }
+            drawTinySubCaption(
+                tinyLabelPaint,
+                when {
+                    guardOnCd -> "RECOVER"
+                    hud.riposteActive -> "PARRY"
+                    else -> "GUARD"
+                },
+                gCenter.x,
+                gCenter.y + gR + 11f,
+                gR * 0.34f,
+                if (guardOnCd) 0xFF7BE3FF.toInt() else 0xFFE8ECF5.toInt()
+            )
 
             // 3. PUSH / SHOVE — compact far-lower-left dark ring + palm wave glyph
             val shCenter = slotCenters.getValue(RingSlot.PUSH)

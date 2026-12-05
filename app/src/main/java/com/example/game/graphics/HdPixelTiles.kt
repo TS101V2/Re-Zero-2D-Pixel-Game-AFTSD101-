@@ -930,6 +930,69 @@ object HdPixelTiles {
                 pb.rect(13, 6, 6, 2, 0xFF8C5A34.toInt())
                 pb.outlineOpaque(INK)
             }
+            "fatebreaker_cloak" -> {
+                // Dark violet mantle with glowing golden clasp and jagged hem
+                pb.roundedStone(6, 7, 20, 19, 0xFF2D1640.toInt(), 0xFF5D2D82.toInt(), 0xFF14091F.toInt(), INK)
+                pb.rect(11, 7, 10, 4, 0xFF8B45B8.toInt())
+                pb.ellipseShaded(16f, 11f, 3.2f, 3.2f, 0xFFF4C44E.toInt(), 0xFFFFF3B0.toInt(), 0xFF9C6B18.toInt(), INK)
+                pb.rect(9, 23, 3, 3, 0)
+                pb.rect(20, 23, 3, 3, 0)
+                pb.outlineOpaque(INK)
+            }
+            "crimson_kukri_fang" -> {
+                // Curved crimson-edged kukri blade with obsidian hilt
+                for (i in 0..16) {
+                    val bend = if (i > 7) ((i - 7) * 0.45f) else 0f
+                    val bx = 8f + i
+                    val by = 23f - i + bend
+                    val w = if (i in 8..13) 3.4f else 2.2f
+                    pb.ellipseShaded(bx, by, w, w, 0xFFC81D3A.toInt(), 0xFFFF8AA0.toInt(), 0xFF540A18.toInt(), INK)
+                }
+                pb.rect(6, 21, 5, 5, 0xFF1F1B26.toInt())
+                pb.px(9, 22, 0xFFE9C46A.toInt())
+                pb.outlineOpaque(INK)
+            }
+            "roms_giant_maul" -> {
+                // Heavy iron-studded giant's war club
+                for (i in 0..13) {
+                    val w = 2.0f + i * 0.25f
+                    pb.ellipseShaded(7f + i, 24f - i, w, w, 0xFF6B4226.toInt(), 0xFF9E6B43.toInt(), 0xFF3A2110.toInt(), INK)
+                }
+                pb.ellipseShaded(21f, 10f, 6f, 6f, 0xFF5D6570.toInt(), 0xFFA6B0BD.toInt(), 0xFF2B3038.toInt(), INK)
+                pb.px(18, 7, 0xFFFFF0A8.toInt())
+                pb.px(24, 9, 0xFFFFF0A8.toInt())
+                pb.px(22, 13, 0xFFFFF0A8.toInt())
+                pb.outlineOpaque(INK)
+            }
+            "felt_wind_scarf" -> {
+                // Flowing golden scarf with scarlet trim
+                pb.roundedStone(7, 9, 18, 8, 0xFFE8B43C.toInt(), 0xFFFFE98A.toInt(), 0xFF996B16.toInt(), INK)
+                pb.roundedStone(8, 16, 7, 10, 0xFFD9A12B.toInt(), 0xFFFFDC73.toInt(), 0xFF8C5E12.toInt(), INK)
+                pb.roundedStone(18, 16, 6, 8, 0xFFE8B43C.toInt(), 0xFFFFE98A.toInt(), 0xFF996B16.toInt(), INK)
+                pb.rect(8, 22, 7, 2, 0xFFD93B4E.toInt())
+                pb.rect(18, 21, 6, 2, 0xFFD93B4E.toInt())
+                pb.outlineOpaque(INK)
+            }
+            "witch_defier_signet" -> {
+                // Silver-gold signet ring topped with radiant amethyst
+                pb.ellipseShaded(16f, 18f, 8.5f, 7.5f, 0xFFC5CEDB.toInt(), 0xFFF2F6FC.toInt(), 0xFF6A7485.toInt(), INK)
+                pb.ellipseShaded(16f, 19f, 4.2f, 3.6f, 0xFF1A1424.toInt(), 0xFF1A1424.toInt(), 0xFF1A1424.toInt(), INK)
+                pb.ellipseShaded(16f, 10f, 5.2f, 4.4f, 0xFF9333EA.toInt(), 0xFFE9D5FF.toInt(), 0xFF4C1D95.toInt(), INK)
+                pb.outlineOpaque(INK)
+            }
+            "zero_death_crown" -> {
+                // Radiant golden crown with three sapphire & ruby jewels
+                pb.rect(6, 17, 20, 7, 0xFFE6B43C.toInt())
+                pb.rect(6, 11, 4, 7, 0xFFFFDC73.toInt())
+                pb.rect(14, 8, 4, 10, 0xFFFFF3B0.toInt())
+                pb.rect(22, 11, 4, 7, 0xFFFFDC73.toInt())
+                pb.rect(10, 14, 4, 4, 0xFFD49E2A.toInt())
+                pb.rect(18, 14, 4, 4, 0xFFD49E2A.toInt())
+                pb.rect(15, 19, 2, 3, 0xFF38BDF8.toInt())
+                pb.rect(9, 19, 2, 2, 0xFFF43F5E.toInt())
+                pb.rect(21, 19, 2, 2, 0xFFF43F5E.toInt())
+                pb.outlineOpaque(INK)
+            }
             else -> {
                 pb.ellipseShaded(16f, 16f, 8f, 8f, 0xFFE9C46A.toInt(), 0xFFFFF0A8.toInt(), 0xFF9C7228.toInt(), INK)
             }

@@ -100,6 +100,7 @@ class CombatController(
         player.isBlocking = false
         player.isGuardHeld = false
         player.continuousGuardSec = 0f
+        player.guardCooldownTimer = 0f
         player.parryWindowTimer = 0f
         player.riposteTimer = 0f
         player.grabEscapeTimer = 0f
@@ -201,6 +202,10 @@ class CombatController(
             player.combatActionState == CombatActionState.GUARD_BREAK ||
             player.combatActionState == CombatActionState.GRABBED
         ) return false
+        if (player.guardCooldownTimer > 0f) {
+            onPlaySfx("ui_move")
+            return false
+        }
         if (player.stamina < GameBalance.STAMINA_COST_PARRY) {
             player.staminaFlashTimer = 0.35f
             onPlaySfx("ui_move")
@@ -286,7 +291,15 @@ class CombatController(
     }
 
     fun setBlocking(player: PlayerRuntime, blocking: Boolean) {
-        if (blocking && (player.combatActionState == CombatActionState.GUARD_BREAK || player.combatActionState == CombatActionState.GRABBED)) return
+        if (blocking && (
+                player.combatActionState == CombatActionState.GUARD_BREAK ||
+                    player.combatActionState == CombatActionState.GRABBED ||
+                    player.guardCooldownTimer > 0f
+                )
+        ) {
+            if (player.guardCooldownTimer > 0f) onPlaySfx("ui_move")
+            return
+        }
         player.isBlocking = blocking
         player.isGuardHeld = blocking
         if (!blocking) player.continuousGuardSec = 0f
@@ -326,6 +339,7 @@ class CombatController(
         if (player.specialCooldown > 0f) player.specialCooldown = (player.specialCooldown - dt).coerceAtLeast(0f)
         if (player.dodgeTimer > 0f) player.dodgeTimer = (player.dodgeTimer - dt).coerceAtLeast(0f)
         if (player.dodgeCooldown > 0f) player.dodgeCooldown = (player.dodgeCooldown - dt).coerceAtLeast(0f)
+        if (player.guardCooldownTimer > 0f) player.guardCooldownTimer = (player.guardCooldownTimer - dt).coerceAtLeast(0f)
         if (player.invulnTimer > 0f) player.invulnTimer = (player.invulnTimer - dt).coerceAtLeast(0f)
         if (player.hurtTimer > 0f) player.hurtTimer = (player.hurtTimer - dt).coerceAtLeast(0f)
         if (player.parryWindowTimer > 0f) player.parryWindowTimer = (player.parryWindowTimer - dt).coerceAtLeast(0f)
@@ -832,10 +846,18 @@ class CombatController(
                 return
             }
             // Successful block: 70% reduction, then flat equipment defBonus (min 1)
+            // Apply a slight guard cooldown after blocking a strike so player can't permanently turtle-spam.
             val reduced = (amount * GameBalance.GUARD_DAMAGE_TAKEN_MULT).toInt()
             val finalDmg = (reduced - equipStats.defBonus).coerceAtLeast(1)
             player.hp = (player.hp - finalDmg).coerceAtLeast(0)
             player.invulnTimer = 0.28f
+            player.isBlocking = false
+            player.isGuardHeld = false
+            player.continuousGuardSec = 0f
+            player.guardCooldownTimer = GameBalance.GUARD_SUCCESS_COOLDOWN_SEC
+            if (player.combatActionState == CombatActionState.GUARD_HOLD || player.combatActionState == CombatActionState.BLOCK_STANCE) {
+                player.combatActionState = CombatActionState.LOCOMOTION
+            }
             val pushA = atan2(player.y - fallbackY, player.x - fallbackX)
             player.knockbackX = cos(pushA) * 64f
             player.knockbackY = sin(pushA) * 64f

@@ -83,7 +83,9 @@ class ExampleUnitTest {
   fun narrativeDatabase_coversAllFourLoopsAndEpilogue() {
     val memL1 = PersistentMemory(loopCount = 1)
     val romL1 = NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, emptySet(), memL1, false)
-    assertTrue(romL1.onFinishTriggerDeath != null)
+    assertTrue("Loop 1 Rom should not force unavoidable death", romL1.onFinishTriggerDeath == null)
+    assertTrue("Loop 1 Rom must offer canon fatal choice", romL1.choices.any { it.triggerDeathReason != null })
+    assertTrue("Loop 1 Rom must offer Fate-Defier survival choice", romL1.choices.any { it.setWorldFlag == "loop1_elsa_defiance_started" })
 
     val plumNode = NarrativeDatabase.buildDialogueForNpc(NpcId.PLUM, 1, emptySet(), memL1, false)
     assertEquals("plum_reunited", plumNode.choices.first().setWorldFlag)
@@ -765,6 +767,300 @@ class ExampleUnitTest {
     assertEquals(stolenAmt, caught!!.second)
     assertTrue("Catching should grant a small recovered bonus", caught.third >= 0)
     assertEquals(com.example.game.engine.ThiefState.COOLDOWN, pip.state)
+  }
+
+  @Test
+  fun fateDefier_encountersRewardsCutscenesAndQuests_areComplete() {
+    // 1. Both canon death scenes offer a playable Fate-Defier choice AND a canon death choice
+    val romL1 = NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, emptySet(), PersistentMemory(loopCount = 1), false)
+    assertTrue(romL1.onFinishTriggerDeath == null)
+    assertTrue(romL1.choices.any { it.setWorldFlag == "loop1_elsa_defiance_started" })
+    assertTrue(romL1.choices.any { it.triggerDeathReason != null })
+
+    val elsaL2Ambush = NarrativeDatabase.getFollowUpNode("elsa_loop2_ambush", 2)
+    assertNotNull(elsaL2Ambush)
+    assertTrue(elsaL2Ambush!!.onFinishTriggerDeath == null)
+    assertTrue(elsaL2Ambush.choices.any { it.setWorldFlag == "loop2_elsa_defiance_started" })
+    assertTrue(elsaL2Ambush.choices.any { it.triggerDeathReason != null })
+
+    // Mid-fight Rom lines prevent death dialogue re-trigger during Loop 1 & Loop 2 duels
+    val romL1Fighting = NarrativeDatabase.buildDialogueForNpc(
+      NpcId.ROM, 1, setOf("loop1_elsa_defiance_started"), PersistentMemory(loopCount = 1), false
+    )
+    assertEquals("rom_loop1_fighting", romL1Fighting.id)
+    val romL2Fighting = NarrativeDatabase.buildDialogueForNpc(
+      NpcId.ROM, 2, setOf("loop2_elsa_defiance_started"), PersistentMemory(loopCount = 2), false
+    )
+    assertEquals("rom_loop2_fighting", romL2Fighting.id)
+
+    // 2. Extreme boss scaling for Loop 1 Nightmare, Loop 2 Ambush, and Loop 3 Solo Elsa + walkable spawns
+    val l1Elsa = WorldMaps.createLoop1NightmareElsa()
+    assertEquals(GameBalance.ELSA_LOOP1_NIGHTMARE_HP, l1Elsa.maxHp)
+    assertEquals(GameBalance.ELSA_LOOP1_SHIELD_CHARGES, l1Elsa.magicShieldCharges)
+    assertTrue(l1Elsa.isHostile)
+    assertFalse(WorldMaps.getMap(MapId.LOOT_CELLAR).isSolidAtWorld(l1Elsa.x, l1Elsa.y))
+
+    val l2Elsa = WorldMaps.initialEnemies(2, emptySet()).first { it.archetype == EnemyArchetype.ELSA_BOSS }
+    assertEquals(GameBalance.ELSA_LOOP2_AMBUSH_HP, l2Elsa.maxHp)
+    assertEquals(GameBalance.ELSA_LOOP2_SHIELD_CHARGES, l2Elsa.magicShieldCharges)
+    assertFalse("Loop 2 Elsa should wait until negotiation/challenge", l2Elsa.isHostile)
+
+    val l3Elsa = WorldMaps.initialEnemies(3, emptySet()).first { it.archetype == EnemyArchetype.ELSA_BOSS }
+    assertEquals(GameBalance.ELSA_LOOP3_SOLO_HP, l3Elsa.maxHp)
+    assertEquals(GameBalance.ELSA_LOOP3_SHIELD_CHARGES, l3Elsa.magicShieldCharges)
+
+    // 3. All 6 new secret legendary items exist in both EquipmentCatalog & NarrativeDatabase.allItems
+    val secretIds = listOf(
+      "fatebreaker_cloak",
+      "crimson_kukri_fang",
+      "roms_giant_maul",
+      "felt_wind_scarf",
+      "witch_defier_signet",
+      "zero_death_crown"
+    )
+    for (id in secretIds) {
+      assertNotNull("Missing EquipmentCatalog item: $id", EquipmentCatalog.get(id))
+      assertNotNull("Missing NarrativeDatabase item: $id", NarrativeDatabase.allItems[id])
+    }
+
+    // 4. All 4 exception cutscenes respect pre-reveal "Satella" naming and chain actions
+    val alleyCs = CutsceneManager.buildAlleySoloMiracleCutscene(emiliaKnown = false)
+    assertEquals("OPEN_ALLEY_SOLO_DIALOGUE", alleyCs.onFinishChainAction)
+    assertEquals("SATELLA", alleyCs.slides.last().speaker)
+
+    val l1Cs = CutsceneManager.buildLoop1CellarMiracleCutscene(emiliaKnown = false)
+    assertEquals("OPEN_LOOP1_ELSA_MIRACLE_DIALOGUE", l1Cs.onFinishChainAction)
+    assertEquals("SATELLA", l1Cs.slides.last().speaker)
+    assertTrue(l1Cs.slides.first().isComicPage && l1Cs.slides.first().comicPanels.size == 3)
+
+    val l2Cs = CutsceneManager.buildLoop2AmbushSurvivalCutscene(emiliaKnown = false)
+    assertEquals("OPEN_LOOP2_ELSA_MIRACLE_DIALOGUE", l2Cs.onFinishChainAction)
+
+    val soloCs = CutsceneManager.buildElsaSoloNoReinhardCutscene(emiliaKnown = true)
+    assertEquals("OPEN_ELSA_SOLO_MIRACLE_DIALOGUE", soloCs.onFinishChainAction)
+
+    // 5. All 3 exception victory dialogues unlock Emilia & complete Arc 1
+    val l1Dlg = NarrativeDatabase.buildLoop1CellarMiracleDialogue(zeroDeaths = true)
+    assertEquals("epilogue_completed", l1Dlg.onFinishMemoryFlag)
+    assertEquals(PlayableCharacterId.EMILIA, l1Dlg.onFinishUnlockCharacter)
+    assertTrue(l1Dlg.lines.last().text.contains("ZERO DEATHS"))
+
+    val l2Dlg = NarrativeDatabase.buildLoop2AmbushSurvivalDialogue()
+    assertEquals("epilogue_completed", l2Dlg.onFinishMemoryFlag)
+    val soloDlg = NarrativeDatabase.buildElsaSoloNoReinhardDialogue(loop = 3)
+    assertEquals("epilogue_completed", soloDlg.onFinishMemoryFlag)
+    assertTrue(soloDlg.lines.any { it.text.contains("Loop 3") })
+
+    // 6. Quest Log reflects alternate main_vol1 completion & permanent [FATE DEFIED] cards
+    val allMiraclesMem = PersistentMemory(
+      loopCount = 1,
+      totalDeaths = 0,
+      permanentFlags = setOf(
+        "epilogue_completed",
+        "secret_beat_alley_thugs_solo",
+        "secret_loop1_elsa_clear",
+        "secret_loop2_elsa_clear",
+        "secret_elsa_without_reinhard",
+        "secret_zero_death_arc1"
+      )
+    )
+    val quests = NarrativeDatabase.initialQuests(1, allMiraclesMem)
+    val mainQuest = quests.first { it.id == "main_vol1" }
+    assertTrue(mainQuest.title.contains("Night One Miracle"))
+    assertEquals(5, NarrativeDatabase.buildFateDefierQuests(allMiraclesMem).size)
+    assertTrue(quests.any { it.id == "secret_zero_death_crown" })
+    assertTrue(quests.any { it.id == "secret_fate_defier_alley" })
+    assertTrue(quests.any { it.id == "secret_fate_defier_l1" })
+    assertTrue(quests.any { it.id == "secret_fate_defier_l2" })
+    assertTrue(quests.any { it.id == "secret_fate_defier_solo_elsa" })
+
+    // Reinhard & Rom post-epilogue reactions recognize Fate-Defier clears
+    val reinhardPost = NarrativeDatabase.buildDialogueForNpc(NpcId.REINHARD, 1, emptySet(), allMiraclesMem, false)
+    assertEquals("reinhard_post_epilogue", reinhardPost.id)
+    val romPost = NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, emptySet(), allMiraclesMem, false)
+    assertEquals("rom_post_epilogue", romPost.id)
+  }
+
+  @Test
+  fun bossDifficultyAndCooldowns_guardRecoveryAndParryRewardWork() {
+    // Higher boss difficulty tiers & strict L1 > L2 > L3 > L4 HP ordering
+    assertTrue("Base Elsa HP should be >= 900", GameBalance.ELSA_BASE_HP >= 900)
+    assertTrue("Wolgarm Alpha HP should be >= 500", GameBalance.WOLGARM_ALPHA_HP >= 500)
+    assertTrue(GameBalance.ELSA_LOOP1_NIGHTMARE_HP > GameBalance.ELSA_LOOP2_AMBUSH_HP)
+    assertTrue(GameBalance.ELSA_LOOP2_AMBUSH_HP > GameBalance.ELSA_LOOP3_SOLO_HP)
+    assertTrue(GameBalance.ELSA_LOOP3_SOLO_HP > GameBalance.ELSA_BASE_HP)
+    assertTrue("Potion cooldown must be positive", GameBalance.POTION_COOLDOWN_SEC > 0f)
+    assertTrue("Guard success cooldown must be positive", GameBalance.GUARD_SUCCESS_COOLDOWN_SEC > 0f)
+
+    val loop4Elsa = WorldMaps.initialEnemies(4, emptySet()).first { it.archetype == EnemyArchetype.ELSA_BOSS }
+    assertEquals(GameBalance.ELSA_BASE_HP, loop4Elsa.maxHp)
+    assertEquals(GameBalance.ELSA_BASE_ATK, loop4Elsa.attackDamage)
+    assertEquals(GameBalance.ELSA_BASE_SHIELD_CHARGES, loop4Elsa.magicShieldCharges)
+
+    val loop4Alpha = WorldMaps.initialEnemies(4, emptySet()).first { it.archetype == EnemyArchetype.WOLGARM_ALPHA }
+    assertEquals(GameBalance.WOLGARM_ALPHA_HP, loop4Alpha.maxHp)
+
+    val controller = CombatController()
+    val map = WorldMaps.getMap(MapId.ROYAL_PLAZA)
+
+    // 1. Successful regular guard triggers guardCooldownTimer & blocks re-guard / parry until recovered
+    val guardPlayer = PlayerRuntime(x = 512f, y = 448f, facing = Direction8.E)
+    controller.setBlocking(guardPlayer, true)
+    assertTrue(guardPlayer.isBlocking)
+    // Advance past any initial parry frames into regular steady guard
+    controller.stepPlayer(0.35f, guardPlayer, map, 0f, 0f, false, MapId.ROYAL_PLAZA, emptyList(), false)
+    controller.damagePlayer(guardPlayer, 20, "Kukri Slash", guardPlayer.x + 28f, guardPlayer.y)
+    assertFalse("Regular guard drops after absorbing a hit", guardPlayer.isBlocking)
+    assertTrue(
+      "Guard cooldown should engage after successful block (was ${guardPlayer.guardCooldownTimer})",
+      guardPlayer.guardCooldownTimer >= GameBalance.GUARD_SUCCESS_COOLDOWN_SEC - 0.01f
+    )
+    controller.setBlocking(guardPlayer, true)
+    assertFalse("Cannot re-guard while guard cooldown active", guardPlayer.isBlocking)
+    assertFalse("Cannot parry while guard cooldown active", controller.triggerParry(guardPlayer))
+
+    // Stepping past cooldown duration restores guard & parry
+    var remaining = GameBalance.GUARD_SUCCESS_COOLDOWN_SEC + 0.25f
+    while (remaining > 0f) {
+      val step = minOf(0.05f, remaining)
+      controller.stepPlayer(step, guardPlayer, map, 0f, 0f, false, MapId.ROYAL_PLAZA, emptyList(), false)
+      remaining -= step
+    }
+    assertEquals(0f, guardPlayer.guardCooldownTimer, 0.001f)
+    controller.setBlocking(guardPlayer, true)
+    assertTrue("Guard works again once cooldown expires", guardPlayer.isBlocking)
+
+    // 2. Timed PARRY does NOT incur guardCooldownTimer
+    val parryPlayer = PlayerRuntime(x = 512f, y = 448f, facing = Direction8.E)
+    assertTrue(controller.triggerParry(parryPlayer))
+    controller.damagePlayer(parryPlayer, 20, "Timed Strike", parryPlayer.x + 28f, parryPlayer.y)
+    assertEquals("Timed parry keeps 0 guard cooldown", 0f, parryPlayer.guardCooldownTimer, 0.001f)
+  }
+
+  @Test
+  fun vol1Cutscenes_andArc1FinaleDialogue_coverRequestedCanonBeats() {
+    val l1Tragedy = CutsceneManager.buildLoop1CellarTragedyCutscene(emiliaKnown = false)
+    assertTrue(l1Tragedy.slides.isNotEmpty() && l1Tragedy.slides.first().isComicPage)
+    assertEquals("OPEN_LOOP1_ROM_DILEMMA", l1Tragedy.onFinishChainAction)
+    assertTrue(l1Tragedy.slides.first().caption.contains("SATELLA"))
+
+    val l2Wake = CutsceneManager.buildLoop2AwakeningCutscene()
+    assertEquals("loop2_awakening_seen", l2Wake.onFinishWorldFlag)
+
+    val l2Bid = CutsceneManager.buildLoop2BiddingWarCutscene()
+    assertEquals("OPEN_LOOP2_AMBUSH_DILEMMA", l2Bid.onFinishChainAction)
+    assertTrue(l2Bid.slides.first().comicPanels.size == 3)
+
+    val l3Wake = CutsceneManager.buildLoop3AwakeningCutscene()
+    assertEquals("loop3_awakening_seen", l3Wake.onFinishWorldFlag)
+
+    val l3Taboo = CutsceneManager.buildLoop3SatellaTabooCutscene(emiliaKnown = false)
+    assertEquals("loop3_taboo_cutscene_seen", l3Taboo.onFinishWorldFlag)
+    assertEquals("SATELLA", l3Taboo.slides.last().speaker)
+
+    val l3Chips = CutsceneManager.buildLoop3ChipsRealizationCutscene()
+    assertEquals("OPEN_LOOP3_ALLEY_DILEMMA", l3Chips.onFinishChainAction)
+
+    val l4Wake = CutsceneManager.buildLoop4AwakeningCutscene()
+    assertEquals("loop4_awakening_seen", l4Wake.onFinishWorldFlag)
+
+    val l4Reinhard = CutsceneManager.buildLoop4ReinhardAlleyCutscene()
+    assertEquals("reinhard_recruited", l4Reinhard.onFinishWorldFlag)
+    assertEquals("met_reinhard", l4Reinhard.onFinishMemoryFlag)
+
+    val l4NearMiss = CutsceneManager.buildLoop4ElsaSlumsNearMissCutscene()
+    assertEquals("loop4_elsa_nearmiss_seen", l4NearMiss.onFinishWorldFlag)
+
+    val ch5Puck = CutsceneManager.buildChapter5PuckBlockCutscene(emiliaKnown = false)
+    assertEquals("OPEN_ELSA_LOOP4_INTRO", ch5Puck.onFinishChainAction)
+    assertEquals("SATELLA", ch5Puck.slides.first().speaker)
+
+    val reinhardSaves = CutsceneManager.buildReinhardSavesTheDayCutscene(emiliaKnown = false)
+    assertEquals(4, reinhardSaves.slides.size)
+    assertEquals("OPEN_ARC1_FINALE_DIALOGUE", reinhardSaves.onFinishChainAction)
+    val saveText = reinhardSaves.slides.joinToString(" ") { it.title + " " + it.caption }
+    assertTrue(saveText.contains("Felt", ignoreCase = true))
+    assertTrue(saveText.contains("retreat", ignoreCase = true))
+
+    val finaleDlg = NarrativeDatabase.buildVictoryEpilogueNode()
+    val finaleText = finaleDlg.lines.joinToString(" ") { it.text }
+    assertTrue(finaleText.contains("Royal Selection"))
+    assertTrue(finaleText.contains("I want to know your name."))
+    assertTrue(finaleText.contains("My name is Emilia. Just Emilia."))
+    assertTrue(finaleText.contains("unequal compensation"))
+
+    val moonEpilogue = CutsceneManager.buildMoonIsWatchingEpilogueCutscene()
+    assertEquals(4, moonEpilogue.slides.size)
+    assertEquals("emilia_name_known", moonEpilogue.onFinishMemoryFlag)
+    val moonText = moonEpilogue.slides.joinToString(" ") { it.caption }
+    assertTrue(moonText.contains("Royal Selection"))
+    assertTrue(moonText.contains("taking care of Subaru"))
+    assertTrue(moonText.contains("This may be the last time I can look up at the moon and feel at ease"))
+  }
+
+  @Test
+  fun guidedQuestsAcrossLoops2To4_actII_cellarPasswordAndLoop3AlleyDilemma() {
+    val props = WorldMaps.initialProps()
+
+    // Loop 2 guided steps (1..5)
+    val l2Step1 = NarrativeDatabase.resolveObjectiveAndWaypoint(
+      loop = 2, currentMapId = MapId.ROYAL_PLAZA, worldFlags = emptySet(), memory = PersistentMemory(loopCount = 2), props = props
+    )
+    assertEquals(1, l2Step1.step)
+    assertEquals(5, l2Step1.total)
+    assertEquals(NpcId.KADOMON, l2Step1.targetNpcId)
+
+    val l2Step4 = NarrativeDatabase.resolveObjectiveAndWaypoint(
+      loop = 2, currentMapId = MapId.LOOT_CELLAR, worldFlags = setOf("kadomon_loop2_talked"), memory = PersistentMemory(loopCount = 2), props = props
+    )
+    assertEquals(4, l2Step4.step)
+    assertEquals(NpcId.ROM, l2Step4.targetNpcId)
+
+    // Loop 3 guided steps (1..4) + Fate-Defier Back Alley dilemma
+    val l3Step2 = NarrativeDatabase.resolveObjectiveAndWaypoint(
+      loop = 3, currentMapId = MapId.ROYAL_PLAZA, worldFlags = setOf("emilia_offended_loop3"), memory = PersistentMemory(loopCount = 3), props = props
+    )
+    assertEquals(2, l3Step2.step)
+    assertEquals("portal_plaza_alley", l3Step2.targetPortalId)
+
+    val l3Dilemma = NarrativeDatabase.buildLoop3AlleyAmbushDialogue()
+    assertTrue(l3Dilemma.choices.any { it.setWorldFlag == "loop3_alley_defiance" })
+    assertTrue(l3Dilemma.choices.any { it.triggerDeathReason != null })
+
+    // Loop 4 guided steps (1..6)
+    val l4Mem = PersistentMemory(loopCount = 4)
+    val l4Step1 = NarrativeDatabase.resolveObjectiveAndWaypoint(4, MapId.ROYAL_PLAZA, emptySet(), l4Mem, props = props)
+    assertEquals(1, l4Step1.step)
+    assertEquals(6, l4Step1.total)
+    val l4Step3 = NarrativeDatabase.resolveObjectiveAndWaypoint(
+      4, MapId.SLUMS_DISTRICT, setOf("kadomon_loop4_tip", "reinhard_recruited"), l4Mem, props = props
+    )
+    assertEquals(3, l4Step3.step)
+    assertEquals(NpcId.FELT, l4Step3.targetNpcId)
+    val l4Step6 = NarrativeDatabase.resolveObjectiveAndWaypoint(
+      4, MapId.LOOT_CELLAR, setOf("reinhard_recruited", "elsa_boss_started"), l4Mem, props = props
+    )
+    assertEquals(6, l4Step6.step)
+
+    // 3-part Loot Cellar password follow-up nodes (Loop 2 & Loop 4 jokes)
+    val pw1L2 = NarrativeDatabase.getFollowUpNode("cellar_pw_1", 2)
+    val pw2L4 = NarrativeDatabase.getFollowUpNode("cellar_pw_2", 4)
+    val pw3L2 = NarrativeDatabase.getFollowUpNode("cellar_pw_3", 2)
+    assertNotNull(pw1L2)
+    assertNotNull(pw2L4)
+    assertNotNull(pw3L2)
+    assertEquals("cellar_pw_2", pw1L2!!.choices.first().nextNodeId)
+    assertTrue(pw2L4!!.choices.first().text.contains("Ahab"))
+    assertEquals("loop2_password_passed", pw3L2!!.choices.first().setWorldFlag)
+
+    // Act II guided progression advances through Rem -> Ram -> Beatrice -> Forest Trail & includes side_where_is_felt
+    val act2Mem = PersistentMemory(loopCount = 4, permanentFlags = setOf("epilogue_completed"))
+    val act2Quests = NarrativeDatabase.initialQuests(4, act2Mem)
+    assertTrue(act2Quests.any { it.id == "side_where_is_felt" })
+    assertEquals(1, NarrativeDatabase.resolveObjectiveAndWaypoint(4, MapId.ROSWALL_COURTYARD, emptySet(), act2Mem, props = props).step)
+    assertEquals(2, NarrativeDatabase.resolveObjectiveAndWaypoint(4, MapId.ROSWALL_COURTYARD, setOf("met_rem_act2"), act2Mem, props = props).step)
+    assertEquals(3, NarrativeDatabase.resolveObjectiveAndWaypoint(4, MapId.ROSWALL_COURTYARD, setOf("met_rem_act2", "met_ram_act2"), act2Mem, props = props).step)
+    assertEquals(4, NarrativeDatabase.resolveObjectiveAndWaypoint(4, MapId.ROSWALL_COURTYARD, setOf("met_rem_act2", "met_ram_act2", "met_beatrice_act2"), act2Mem, props = props).step)
   }
 }
 

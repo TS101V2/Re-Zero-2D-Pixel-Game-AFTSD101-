@@ -172,8 +172,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 addItem("thief_kukri", 1)
                 showToast("Obtained Bowel Hunter's Kukri!")
             }
-            openDialogue(NarrativeDatabase.buildVictoryEpilogueNode())
-            syncMusicTheme()
+            triggerCanonicalReinhardVictory()
         },
         onPlayerFatalBlow = { sourceDesc, attackerArch ->
             if (isLoop1ScriptedAlleyFight()) {
@@ -438,10 +437,65 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 warpToMap(MapId.LOOT_CELLAR, 320f, 428f)
                 return
             }
+            "OPEN_ALLEY_SOLO_DIALOGUE" -> {
+                openDialogue(NarrativeDatabase.buildAlleySoloVictoryDialogue(isEmiliaNameKnown()))
+            }
+            "OPEN_LOOP1_ELSA_MIRACLE_DIALOGUE" -> {
+                openDialogue(NarrativeDatabase.buildLoop1CellarMiracleDialogue(memory.totalDeaths == 0))
+            }
+            "OPEN_LOOP2_ELSA_MIRACLE_DIALOGUE" -> {
+                openDialogue(NarrativeDatabase.buildLoop2AmbushSurvivalDialogue())
+            }
+            "OPEN_ELSA_SOLO_MIRACLE_DIALOGUE" -> {
+                openDialogue(NarrativeDatabase.buildElsaSoloNoReinhardDialogue(memory.loopCount))
+            }
+            "OPEN_LOOP1_ROM_DILEMMA" -> {
+                openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, worldFlags, memory, false))
+            }
+            "OPEN_LOOP2_AMBUSH_DILEMMA" -> {
+                NarrativeDatabase.getFollowUpNode("elsa_loop2_ambush", 2)?.let { openDialogue(it) }
+            }
+            "OPEN_LOOP3_ALLEY_DILEMMA" -> {
+                openDialogue(NarrativeDatabase.buildLoop3AlleyAmbushDialogue())
+            }
+            "OPEN_ELSA_LOOP4_INTRO" -> {
+                openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ELSA, memory.loopCount, worldFlags, memory, false))
+            }
+            "OPEN_ARC1_FINALE_DIALOGUE" -> {
+                openDialogue(NarrativeDatabase.buildVictoryEpilogueNode())
+            }
+        }
+        if (seq.id == "vol1_loop4_reinhard_alley") {
+            enemies.forEach { e ->
+                if (e.id in setOf("thug_ton", "thug_chin", "thug_kan")) {
+                    e.defeated = true
+                }
+            }
+            updateQuestProgress("side_alley_brawl", 3, 3, "Reinhard scattered the Back Alley thugs!")
         }
 
         checkLoop1StoryAutoAdvance()
         seq.onFinishToast?.let { showToast(it) }
+        syncHud()
+    }
+
+    /** Canonical Arc 1 climax: Reinhard arrives, battles Elsa, forces her to retreat, then triggers epilogue dialogue. */
+    private fun triggerCanonicalReinhardVictory() {
+        if ("reinhard_finale_triggered" in worldFlags) return
+        worldFlags.add("reinhard_finale_triggered")
+        worldFlags.add("elsa_defeated")
+        enemies.forEach { e ->
+            if (e.archetype == EnemyArchetype.ELSA_BOSS) {
+                e.defeated = true
+            }
+        }
+        checkAndGrantZeroDeathCrown()
+        val seq = cutsceneManager.start(CutsceneManager.buildReinhardSavesTheDayCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(
+            dialogue = null,
+            activeCutscene = seq
+        )
+        syncMusicTheme()
         syncHud()
     }
 
@@ -481,27 +535,34 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     private fun triggerLoop1AlleySoloVictory() {
         if ("story_step_5" in worldFlags) return
         worldFlags.addAll(listOf("story_step_5", "story_step_6", "thugs_beaten_solo"))
+        val firstTimeAlleySecret = "secret_beat_alley_thugs_solo" !in memory.permanentFlags
         memory = memory.copy(
-            permanentFlags = memory.permanentFlags + "secret_beat_alley_thugs_solo"
+            permanentFlags = memory.permanentFlags + "secret_beat_alley_thugs_solo",
+            discoveredLore = (memory.discoveredLore +
+                "Fate Defied — Unbroken in the Alley: Subaru defeated Ton, Chin, and Kan completely solo on Loop 1 without magic rescue."
+            ).distinct()
         )
         alleyFightTimer = 0f
         joyX = 0f; joyY = 0f; keyMoveX = 0f; keyMoveY = 0f
         combatController.resetPlayerCombatState(player)
 
         // Secret Solo-Victory Rewards (persistent legendary gear + huge coin & SP haul!)
-        addItem("alley_king_knuckles", 1)
-        addItem("unbroken_emblem", 1)
-        copperCoins += GameBalance.SECRET_ALLEY_SOLO_COINS
-        awardSkillPoints(
-            PlayableCharacterId.SUBARU,
-            GameBalance.SECRET_ALLEY_SOLO_SP,
-            "Secret: Solo'd the Alley Trio!"
-        )
+        if (firstTimeAlleySecret) {
+            addItem("alley_king_knuckles", 1)
+            addItem("unbroken_emblem", 1)
+            copperCoins += GameBalance.SECRET_ALLEY_SOLO_COINS
+            awardSkillPoints(
+                PlayableCharacterId.SUBARU,
+                GameBalance.SECRET_ALLEY_SOLO_SP,
+                "Secret: Solo'd the Alley Trio!"
+            )
+        }
         unlockMechanics(
             setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"),
             "SECRET CLEAR! Unlocked all core systems!"
         )
         updateQuestProgress("side_alley_brawl", 3, 3, "Defeated Ton, Chin & Kan completely solo!")
+        syncFateDefierQuests()
 
         // Restore Subaru & burst golden celebration shockwave
         player.hp = player.maxHp
@@ -549,8 +610,196 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
 
         showToast("★ SECRET REWARD! Solo'd the Alley Trio! +Knuckles, +Emblem, +${GameBalance.SECRET_ALLEY_SOLO_COINS}c, +${GameBalance.SECRET_ALLEY_SOLO_SP} SP!")
-        openDialogue(NarrativeDatabase.buildAlleySoloVictoryDialogue(isEmiliaNameKnown()))
+        val miracleSeq = cutsceneManager.start(CutsceneManager.buildAlleySoloMiracleCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(activeCutscene = miracleSeq)
         syncHud()
+    }
+
+    /** Ensures all unlocked [FATE DEFIED] secret quest cards are present in the live Quest Log. */
+    private fun syncFateDefierQuests() {
+        val secretCards = NarrativeDatabase.buildFateDefierQuests(memory)
+        for (card in secretCards) {
+            if (quests.none { it.id == card.id }) {
+                quests.add(card)
+            }
+        }
+    }
+
+    /** Awards the legendary Unbroken Timeline Crown if Arc 1 is cleared with zero deaths. */
+    private fun checkAndGrantZeroDeathCrown(): Boolean {
+        if (memory.totalDeaths != 0) return false
+        val firstTime = "secret_zero_death_arc1" !in memory.permanentFlags
+        memory = memory.copy(
+            permanentFlags = memory.permanentFlags + "secret_zero_death_arc1",
+            discoveredLore = (memory.discoveredLore +
+                "Legendary Miracle — Unbroken Timeline: Cleared Arc 1 with ZERO deaths. Return by Death remained slumbering."
+            ).distinct()
+        )
+        if (firstTime) {
+            addItem("zero_death_crown", 1)
+            copperCoins += GameBalance.SECRET_ZERO_DEATH_COINS
+            awardSkillPoints(PlayableCharacterId.SUBARU, GameBalance.SECRET_ZERO_DEATH_SP, "Zero-Death Miracle!")
+            showToast("★ ZERO-DEATH MIRACLE! Obtained Unbroken Timeline Crown, +${GameBalance.SECRET_ZERO_DEATH_COINS}c & +${GameBalance.SECRET_ZERO_DEATH_SP} SP!")
+        }
+        syncFateDefierQuests()
+        return true
+    }
+
+    /** Spawns Nightmare-tier Elsa inside Loop 1's darkened Loot Cellar when the player defies death. */
+    private fun startLoop1ElsaDefiance() {
+        enemies.removeAll { it.id == "elsa_boss" }
+        enemies.add(WorldMaps.createLoop1NightmareElsa())
+        worldFlags.addAll(listOf("loop1_elsa_defiance_started", "elsa_boss_started"))
+        unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"))
+        player.stamina = player.maxStamina
+        player.guardMeter = player.maxGuardMeter
+        spawnEffect("shockwave", 320f, 248f, colorHex = 0xFFE63946L, radius = 90f, life = 0.65f)
+        screenShakeTimer = 0.35f
+        screenShakeMag = 8f
+        audio.playSfx("skill_unlock")
+        vibrateMs(GameBalance.HAPTIC_PARRY_MS)
+        syncMusicTheme()
+        showToast("★ FATE DEFIER DUEL! Defeat Nightmare Elsa (${GameBalance.ELSA_LOOP1_NIGHTMARE_HP} HP) for secret rewards!")
+    }
+
+    /** Activates Overdriven Loop 2 Elsa inside the Loot Cellar so the player can protect Rom & Felt solo. */
+    private fun startLoop2ElsaDefiance() {
+        val existing = enemies.firstOrNull { it.id == "elsa_boss" }
+        if (existing != null) {
+            existing.defeated = false
+            existing.isHostile = true
+            existing.mapId = MapId.LOOT_CELLAR
+            existing.maxHp = GameBalance.ELSA_LOOP2_AMBUSH_HP
+            existing.hp = GameBalance.ELSA_LOOP2_AMBUSH_HP
+            existing.attackDamage = GameBalance.ELSA_LOOP2_AMBUSH_ATK
+            existing.speed = GameBalance.ELSA_LOOP2_AMBUSH_SPEED
+            existing.magicShieldCharges = GameBalance.ELSA_LOOP2_SHIELD_CHARGES
+        } else {
+            enemies.add(
+                EnemyRuntime(
+                    id = "elsa_boss",
+                    name = "Elsa Granhiert — The Bloodied Buyer ★",
+                    archetype = EnemyArchetype.ELSA_BOSS,
+                    mapId = MapId.LOOT_CELLAR,
+                    x = 320f, y = 264f, homeX = 320f, homeY = 264f,
+                    hp = GameBalance.ELSA_LOOP2_AMBUSH_HP,
+                    maxHp = GameBalance.ELSA_LOOP2_AMBUSH_HP,
+                    attackDamage = GameBalance.ELSA_LOOP2_AMBUSH_ATK,
+                    speed = GameBalance.ELSA_LOOP2_AMBUSH_SPEED,
+                    aggroRange = 360f,
+                    attackRange = 50f,
+                    magicShieldCharges = GameBalance.ELSA_LOOP2_SHIELD_CHARGES,
+                    isHostile = true
+                )
+            )
+        }
+        worldFlags.addAll(listOf("loop2_elsa_defiance_started", "loop2_negotiated", "elsa_boss_started"))
+        unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"))
+        player.stamina = player.maxStamina
+        player.guardMeter = player.maxGuardMeter
+        spawnEffect("shockwave", 320f, 264f, colorHex = 0xFFF4A261L, radius = 84f, life = 0.6f)
+        screenShakeTimer = 0.30f
+        screenShakeMag = 7f
+        audio.playSfx("skill_unlock")
+        vibrateMs(GameBalance.HAPTIC_PARRY_MS)
+        syncMusicTheme()
+        showToast("★ FATE DEFIER DUEL! Hold off Overdriven Elsa (${GameBalance.ELSA_LOOP2_AMBUSH_HP} HP) alone!")
+    }
+
+    private fun celebrateMiracleVictory() {
+        joyX = 0f; joyY = 0f; keyMoveX = 0f; keyMoveY = 0f
+        combatController.resetPlayerCombatState(player)
+        player.hp = player.maxHp
+        player.mp = player.maxMp
+        player.stamina = player.maxStamina
+        player.guardMeter = player.maxGuardMeter
+        spawnEffect("shockwave", player.x, player.y - 12f, colorHex = 0xFFFFD84DL, radius = 96f, life = 0.75f)
+        screenShakeTimer = 0.32f
+        screenShakeMag = 7f
+        audio.playSfx("skill_unlock")
+        audio.playSfx("coin_sell")
+        vibrateMs(GameBalance.HAPTIC_PARRY_MS)
+    }
+
+    private fun triggerLoop1ElsaMiracleVictory() {
+        if ("elsa_defeated" in worldFlags) return
+        worldFlags.add("elsa_defeated")
+        val firstTime = "secret_loop1_elsa_clear" !in memory.permanentFlags
+        memory = memory.copy(
+            permanentFlags = memory.permanentFlags + "secret_loop1_elsa_clear",
+            discoveredLore = (memory.discoveredLore +
+                "Fate Defied — First-Night Miracle: Subaru refused to freeze in Loop 1's darkened Loot Cellar and repelled Nightmare Elsa Granhiert on Night One."
+            ).distinct()
+        )
+        if (firstTime) {
+            addItem("fatebreaker_cloak", 1)
+            addItem("crimson_kukri_fang", 1)
+            copperCoins += GameBalance.SECRET_LOOP1_ELSA_COINS
+            awardSkillPoints(PlayableCharacterId.SUBARU, GameBalance.SECRET_LOOP1_ELSA_SP, "First-Night Miracle!")
+        }
+        checkAndGrantZeroDeathCrown()
+        syncFateDefierQuests()
+        celebrateMiracleVictory()
+        showToast("★ NIGHT ONE MIRACLE! +Fatebreaker Cloak, +Crimson Kukri Fang, +${GameBalance.SECRET_LOOP1_ELSA_COINS}c, +${GameBalance.SECRET_LOOP1_ELSA_SP} SP!")
+        val seq = cutsceneManager.start(CutsceneManager.buildLoop1CellarMiracleCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        syncMusicTheme()
+    }
+
+    private fun triggerLoop2ElsaMiracleVictory() {
+        if ("elsa_defeated" in worldFlags) return
+        worldFlags.add("elsa_defeated")
+        val firstTime = "secret_loop2_elsa_clear" !in memory.permanentFlags
+        memory = memory.copy(
+            permanentFlags = memory.permanentFlags + "secret_loop2_elsa_clear",
+            discoveredLore = (memory.discoveredLore +
+                "Fate Defied — Guardian of the Cellar: Subaru stood alone against Elsa in Loop 2, saving both Old Man Rom and Felt without a single casualty."
+            ).distinct()
+        )
+        if (firstTime) {
+            addItem("roms_giant_maul", 1)
+            addItem("felt_wind_scarf", 1)
+            copperCoins += GameBalance.SECRET_LOOP2_ELSA_COINS
+            awardSkillPoints(PlayableCharacterId.SUBARU, GameBalance.SECRET_LOOP2_ELSA_SP, "Guardian of the Cellar!")
+            listOf(NpcId.ROM, NpcId.FELT).forEach { npcId ->
+                val cur = relationships[npcId] ?: RelationshipState(npcId)
+                relationships[npcId] = cur.copy(
+                    affinity = (cur.affinity + 35).coerceIn(0, 100),
+                    note = "Forever grateful Subaru survived Elsa's Loop 2 ambush to protect them."
+                )
+            }
+        }
+        checkAndGrantZeroDeathCrown()
+        syncFateDefierQuests()
+        celebrateMiracleVictory()
+        showToast("★ CELLAR GUARDIAN! +Rom's War Club, +Felt's Gale Scarf, +${GameBalance.SECRET_LOOP2_ELSA_COINS}c, +${GameBalance.SECRET_LOOP2_ELSA_SP} SP!")
+        val seq = cutsceneManager.start(CutsceneManager.buildLoop2AmbushSurvivalCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        syncMusicTheme()
+    }
+
+    private fun triggerElsaSoloNoReinhardVictory() {
+        if ("elsa_defeated" in worldFlags) return
+        worldFlags.add("elsa_defeated")
+        val firstTime = "secret_elsa_without_reinhard" !in memory.permanentFlags
+        memory = memory.copy(
+            permanentFlags = memory.permanentFlags + "secret_elsa_without_reinhard",
+            discoveredLore = (memory.discoveredLore +
+                "Fate Defied — Beyond the Sword Saint: Subaru defeated Elsa Granhiert in the Loot Cellar without calling on Reinhard van Astrea."
+            ).distinct()
+        )
+        if (firstTime) {
+            addItem("witch_defier_signet", 1)
+            copperCoins += GameBalance.SECRET_SOLO_ELSA_COINS
+            awardSkillPoints(PlayableCharacterId.SUBARU, GameBalance.SECRET_SOLO_ELSA_SP, "Beyond the Sword Saint!")
+        }
+        checkAndGrantZeroDeathCrown()
+        syncFateDefierQuests()
+        celebrateMiracleVictory()
+        showToast("★ BEYOND THE SWORD SAINT! +Signet of the Defied Loop, +${GameBalance.SECRET_SOLO_ELSA_COINS}c, +${GameBalance.SECRET_SOLO_ELSA_SP} SP!")
+        val seq = cutsceneManager.start(CutsceneManager.buildElsaSoloNoReinhardCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        syncMusicTheme()
     }
 
     private fun checkLoop1StoryAutoAdvance() {
@@ -660,6 +909,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
         refreshSkillAndEquipModifiers(restoreVitals = true)
         combatController.resetPlayerCombatState(player)
+        player.guardCooldownTimer = 0f
+        player.potionCooldownTimer = 0f
         player.facing = Direction8.S
 
         gameHour = if (loop == 4) 14.0f else 9.5f
@@ -777,6 +1028,9 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
 
         if (screenShakeTimer > 0f) screenShakeTimer = (screenShakeTimer - dt).coerceAtLeast(0f)
+        if (player.potionCooldownTimer > 0f) {
+            player.potionCooldownTimer = (player.potionCooldownTimer - dt).coerceAtLeast(0f)
+        }
 
         // Advance clock smoothly (~11.8 real seconds per game hour -> ~4.7 min full 24h day-night cycle)
         val prevPhase = TimePhase.fromHour(gameHour)
@@ -1119,6 +1373,17 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             EnemyArchetype.ALLEY_THUG, EnemyArchetype.SLUM_BRUTE -> {
                 if (enemy.id in setOf("thug_ton", "thug_chin", "thug_kan")) {
                     updateQuestProgress("side_alley_brawl", 1, 3, "Back Alley thugs driven off!")
+                    if ("loop3_alley_defiance" in worldFlags && "loop3_alley_survived" !in worldFlags) {
+                        val allAlleyDown = enemies
+                            .filter { it.id in setOf("thug_ton", "thug_chin", "thug_kan") }
+                            .all { it.defeated }
+                        if (allAlleyDown) {
+                            worldFlags.add("loop3_alley_survived")
+                            copperCoins += 250
+                            awardSkillPoints(PlayableCharacterId.SUBARU, 3, "Loop 3 Alley Ambush!")
+                            showToast("★ FATE DEFIED! Survived the Loop 3 Alley Ambush! (+250c, +3 SP)")
+                        }
+                    }
                 }
                 if (memory.loopCount >= 2 &&
                     inventory.none { it.id == "iron_pipe" } &&
@@ -1143,6 +1408,13 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                     memory = memory.copy(elsaKukriDropped = true)
                     addItem("thief_kukri", 1)
                     showToast("Drop: Bowel Hunter's Kukri!")
+                }
+                when {
+                    memory.loopCount == 1 -> triggerLoop1ElsaMiracleVictory()
+                    memory.loopCount == 2 -> triggerLoop2ElsaMiracleVictory()
+                    memory.loopCount >= 3 && "reinhard_recruited" !in worldFlags ->
+                        triggerElsaSoloNoReinhardVictory()
+                    else -> triggerCanonicalReinhardVictory()
                 }
                 syncMusicTheme()
             }
@@ -1285,7 +1557,18 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         val gainedSp = memory.pendingSkillPoints
         memory = memory.copy(pendingSkillPoints = 0)
         initWorldForLoop(loop = memory.loopCount, isReset = true)
-        _hudState.value = _hudState.value.copy(screen = ScreenRoute.PLAYING)
+        val wakeCutscene = if ("epilogue_completed" !in memory.permanentFlags) {
+            when (memory.loopCount) {
+                2 -> cutsceneManager.start(CutsceneManager.buildLoop2AwakeningCutscene())
+                3 -> cutsceneManager.start(CutsceneManager.buildLoop3AwakeningCutscene())
+                4 -> cutsceneManager.start(CutsceneManager.buildLoop4AwakeningCutscene())
+                else -> null
+            }
+        } else null
+        _hudState.value = _hudState.value.copy(
+            screen = ScreenRoute.PLAYING,
+            activeCutscene = wakeCutscene
+        )
         syncMusicTheme()
         val spNote = if (gainedSp > 0) " (+$gainedSp SP retained from death!)" else ""
         showToast("Loop ${memory.loopCount} began. Only you remember what happened.$spNote")
@@ -1526,10 +1809,44 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        if (target == MapId.LOOT_CELLAR && memory.loopCount == 1 && "loop1_cellar_death" !in worldFlags) {
-            openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, worldFlags, memory, false))
-        } else if (target == MapId.LOOT_CELLAR && memory.loopCount >= 4 && "elsa_boss_started" !in worldFlags && "epilogue_completed" !in memory.permanentFlags) {
-            openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ELSA, memory.loopCount, worldFlags, memory, false))
+        if (target == MapId.LOOT_CELLAR &&
+            memory.loopCount == 1 &&
+            "loop1_cellar_death" !in worldFlags &&
+            "loop1_elsa_defiance_started" !in worldFlags &&
+            "epilogue_completed" !in memory.permanentFlags
+        ) {
+            if ("loop1_cellar_tragedy_seen" !in worldFlags) {
+                val seq = cutsceneManager.start(CutsceneManager.buildLoop1CellarTragedyCutscene(isEmiliaNameKnown()))
+                _hudState.value = _hudState.value.copy(activeCutscene = seq)
+            } else {
+                openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, worldFlags, memory, false))
+            }
+        } else if (target == MapId.BACK_ALLEY &&
+            memory.loopCount == 3 &&
+            "emilia_offended_loop3" in worldFlags &&
+            "loop3_chips_seen" !in worldFlags &&
+            "epilogue_completed" !in memory.permanentFlags
+        ) {
+            val seq = cutsceneManager.start(CutsceneManager.buildLoop3ChipsRealizationCutscene())
+            _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        } else if (target == MapId.SLUMS_DISTRICT &&
+            memory.loopCount >= 4 &&
+            "loop4_elsa_nearmiss_seen" !in worldFlags &&
+            "epilogue_completed" !in memory.permanentFlags
+        ) {
+            val seq = cutsceneManager.start(CutsceneManager.buildLoop4ElsaSlumsNearMissCutscene())
+            _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        } else if (target == MapId.LOOT_CELLAR &&
+            memory.loopCount >= 3 &&
+            "elsa_boss_started" !in worldFlags &&
+            "epilogue_completed" !in memory.permanentFlags
+        ) {
+            if (memory.loopCount >= 4 && "reinhard_recruited" in worldFlags && "ch5_puck_block_seen" !in worldFlags) {
+                val seq = cutsceneManager.start(CutsceneManager.buildChapter5PuckBlockCutscene(isEmiliaNameKnown()))
+                _hudState.value = _hudState.value.copy(activeCutscene = seq)
+            } else {
+                openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ELSA, memory.loopCount, worldFlags, memory, false))
+            }
         } else if (target == MapId.ROSWALL_COURTYARD && "manor_cutscene_seen" !in memory.permanentFlags) {
             memory = memory.copy(permanentFlags = memory.permanentFlags + "manor_cutscene_seen")
             val seq = cutsceneManager.start(CutsceneManager.buildManorArrivalCutscene())
@@ -1613,8 +1930,47 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
         if (choice.triggerDeathReason != null) {
             _hudState.value = _hudState.value.copy(dialogue = null)
-            recordDeathKnowledge(EnemyArchetype.ELSA_BOSS)
+            val killerArch = if (choice.triggerDeathReason.contains("thug", ignoreCase = true) ||
+                choice.triggerDeathReason.contains("Alley", ignoreCase = true)
+            ) EnemyArchetype.ALLEY_THUG else EnemyArchetype.ELSA_BOSS
+            recordDeathKnowledge(killerArch)
             triggerReturnByDeath(choice.triggerDeathReason)
+            return
+        }
+
+        if (choice.setWorldFlag == "trigger_loop2_bidding_cutscene") {
+            worldFlags.addAll(listOf("loop2_negotiated", "elsa_arrived_loop2"))
+            memory = memory.copy(permanentFlags = memory.permanentFlags + "know_elsa_bowel_hunter")
+            val seq = cutsceneManager.start(CutsceneManager.buildLoop2BiddingWarCutscene())
+            _hudState.value = _hudState.value.copy(dialogue = null, activeCutscene = seq)
+            syncHud()
+            return
+        }
+        if (choice.setWorldFlag == "loop3_alley_defiance") {
+            worldFlags.add("loop3_alley_defiance")
+            enemies.forEach { e ->
+                if (e.id in setOf("thug_ton", "thug_chin", "thug_kan")) {
+                    e.defeated = false
+                    e.maxHp = (e.maxHp * 1.8f).roundToInt().coerceAtLeast(220)
+                    e.hp = e.maxHp
+                    e.isHostile = true
+                }
+            }
+            _hudState.value = _hudState.value.copy(dialogue = null)
+            showToast("★ FATE DEFIER! Survive the Loop 3 Back Alley ambush!")
+            syncHud()
+            return
+        }
+        if (choice.setWorldFlag == "loop1_elsa_defiance_started") {
+            _hudState.value = _hudState.value.copy(dialogue = null)
+            startLoop1ElsaDefiance()
+            syncHud()
+            return
+        }
+        if (choice.setWorldFlag == "loop2_elsa_defiance_started") {
+            _hudState.value = _hudState.value.copy(dialogue = null)
+            startLoop2ElsaDefiance()
+            syncHud()
             return
         }
 
@@ -1655,6 +2011,33 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        if (node.id == "ram_banter_reply") {
+            worldFlags.add("met_ram_act2")
+            memory = memory.copy(permanentFlags = memory.permanentFlags + "met_ram_act2")
+            unlockChar(PlayableCharacterId.RAM)
+        }
+        if ((node.id == "emilia_loop3" || node.id == "emilia_l3_apology_reply") &&
+            memory.loopCount == 3 &&
+            "loop3_taboo_cutscene_seen" !in worldFlags
+        ) {
+            worldFlags.add("emilia_offended_loop3")
+            val tabooSeq = cutsceneManager.start(CutsceneManager.buildLoop3SatellaTabooCutscene(isEmiliaNameKnown()))
+            _hudState.value = _hudState.value.copy(activeCutscene = tabooSeq)
+        }
+        if (node.id == "thugs_shout_reply" &&
+            memory.loopCount >= 4 &&
+            "reinhard_alley_cs_seen" !in worldFlags
+        ) {
+            worldFlags.add("reinhard_alley_cs_seen")
+            enemies.forEach { e ->
+                if (e.id in setOf("thug_ton", "thug_chin", "thug_kan")) {
+                    e.defeated = true
+                }
+            }
+            val alleyReinSeq = cutsceneManager.start(CutsceneManager.buildLoop4ReinhardAlleyCutscene())
+            _hudState.value = _hudState.value.copy(activeCutscene = alleyReinSeq)
+        }
+
         if (node.onFinishTriggerDeath != null) {
             if (node.id == "rom_loop1_death" || node.onFinishTriggerDeath.contains("Elsa", ignoreCase = true)) {
                 recordDeathKnowledge(EnemyArchetype.ELSA_BOSS)
@@ -1662,7 +2045,14 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             triggerReturnByDeath(node.onFinishTriggerDeath)
             return
         }
-        if (node.id == "reinhard_victory_epilogue" && "epilogue_completed" in memory.permanentFlags) {
+        val isEpilogueNode = node.id in setOf(
+            "reinhard_victory_epilogue",
+            "secret_loop1_elsa_epilogue",
+            "secret_loop2_elsa_epilogue",
+            "secret_solo_elsa_epilogue"
+        )
+        if (isEpilogueNode && "epilogue_completed" in memory.permanentFlags) {
+            updateQuestProgress("quest_find_badge", 1, 1, "Royal Dragon Insignia returned to Emilia!")
             val alreadyCelebrated = "emilia_name_known" in memory.permanentFlags
             memory = memory.copy(
                 permanentFlags = memory.permanentFlags + "emilia_name_known",
@@ -1671,12 +2061,21 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             if (!alreadyCelebrated) {
                 awardSkillPoints(PlayableCharacterId.SUBARU, GameBalance.SP_STORY_MILESTONE, "Arc 2 unlocked!")
             }
+            val prevRelationships = relationships.toMap()
             npcs.clear()
             npcs.addAll(WorldMaps.initialNpcs(memory.loopCount, memory.permanentFlags))
             quests = NarrativeDatabase.initialQuests(memory.loopCount, memory).toMutableList()
-            relationships = NarrativeDatabase.initialRelationships(memory).toMutableMap()
-            val revealSeq = cutsceneManager.start(CutsceneManager.buildNameRevealCutscene())
-            _hudState.value = _hudState.value.copy(activeCutscene = revealSeq)
+            relationships = NarrativeDatabase.initialRelationships(memory).mapValues { (npcId, fresh) ->
+                val prev = prevRelationships[npcId]
+                if (prev != null && prev.affinity > fresh.affinity) {
+                    fresh.copy(
+                        affinity = prev.affinity,
+                        note = prev.note.ifBlank { fresh.note }
+                    )
+                } else fresh
+            }.toMutableMap()
+            val moonSeq = cutsceneManager.start(CutsceneManager.buildMoonIsWatchingEpilogueCutscene())
+            _hudState.value = _hudState.value.copy(activeCutscene = moonSeq)
             autoSaveQuick()
         }
         syncHud()
@@ -1804,8 +2203,15 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             showToast(item.description)
             return
         }
+        if (player.potionCooldownTimer > 0f) {
+            val sec = kotlin.math.ceil(player.potionCooldownTimer).toInt().coerceAtLeast(1)
+            showToast("Potion on cooldown (${sec}s)!")
+            audio.playSfx("ui_move")
+            return
+        }
         if (item.healHp > 0) player.hp = (player.hp + item.healHp).coerceAtMost(player.maxHp)
         if (item.healMp > 0) player.mp = (player.mp + item.healMp).coerceAtMost(player.maxMp)
+        player.potionCooldownTimer = GameBalance.POTION_COOLDOWN_SEC
         audio.playSfx("heal")
         if (item.quantity <= 1) inventory.removeAt(idx) else inventory[idx] = item.copy(quantity = item.quantity - 1)
         showToast("Used ${item.name}!")
@@ -1814,6 +2220,12 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
     /** Consumes the best available HP-restoring consumable from the quick Action Ring potion flask. */
     fun quickUseHealingItem(): Boolean {
+        if (player.potionCooldownTimer > 0f) {
+            val sec = kotlin.math.ceil(player.potionCooldownTimer).toInt().coerceAtLeast(1)
+            showToast("Potion on cooldown (${sec}s)!")
+            audio.playSfx("ui_move")
+            return false
+        }
         val healingItems = inventory.filter { it.category == ItemCategory.CONSUMABLE && it.healHp > 0 && it.quantity > 0 }
         if (healingItems.isEmpty()) {
             showToast("No healing items left! Visit Bakery, Abble Stall, or Apothecary.")
@@ -2413,6 +2825,23 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+        val mansionIdx = quests.indexOfFirst { it.id == "main_mansion" }
+        if (mansionIdx >= 0 && "epilogue_completed" in memory.permanentFlags) {
+            val metCount = listOf("met_rem_act2", "met_ram_act2", "met_beatrice_act2")
+                .count { it in worldFlags || it in memory.permanentFlags }
+            val mq = quests[mansionIdx]
+            val targetStatus = if (metCount >= 3) QuestStatus.COMPLETED else QuestStatus.ACTIVE
+            val targetObj = if (metCount >= 3) {
+                "Greeted Rem, Ram & Beatrice! Patrol the Forest Trail."
+            } else guidance.objectiveText
+            if (mq.progress != metCount || mq.status != targetStatus || mq.objectiveText != targetObj) {
+                quests[mansionIdx] = mq.copy(
+                    progress = metCount,
+                    status = targetStatus,
+                    objectiveText = targetObj
+                )
+            }
+        }
 
         _hudState.value = _hudState.value.copy(
             mapId = currentMapId,
@@ -2427,6 +2856,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             maxStamina = player.maxStamina,
             staminaRatio = (player.stamina / player.maxStamina.coerceAtLeast(1f)).coerceIn(0f, 1f),
             guardRatio = (player.guardMeter / player.maxGuardMeter.coerceAtLeast(1f)).coerceIn(0f, 1f),
+            guardCooldownSec = player.guardCooldownTimer,
+            guardCooldownMax = GameBalance.GUARD_SUCCESS_COOLDOWN_SEC,
+            potionCooldownSec = player.potionCooldownTimer,
+            potionCooldownMax = GameBalance.POTION_COOLDOWN_SEC,
             staminaLowFlash = player.staminaFlashTimer > 0f,
             magicLowFlash = magicFlashTimer > 0f,
             isGrabbed = player.combatActionState == CombatActionState.GRABBED,

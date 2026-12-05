@@ -259,5 +259,232 @@ class CutsceneManager {
             onFinishMemoryFlag = "emilia_name_known",
             onFinishToast = "Emilia's true name revealed! Travel east to Roswaal Manor."
         )
+
+        // ── SECRET FATE-DEFIER EXCEPTION CUTSCENES ──────────────────────────────────────
+
+        /** Exception Cutscene 1: Subaru defeats Ton, Chin & Kan completely solo in Loop 1 Back Alley. */
+        fun buildAlleySoloMiracleCutscene(emiliaKnown: Boolean): CutsceneSequence = CutsceneSequence(
+            id = "secret_alley_solo_miracle",
+            slides = listOf(
+                CutsceneSlide(
+                    title = "FATE DEFIED — UNBROKEN IN THE ALLEY!",
+                    speaker = "TON, CHIN & KAN",
+                    caption = "H-hold on! This tracksuit kid just knocked Kan flat on his back?! Run for it—he's a monster!!",
+                    visualKind = CutsceneVisualKind.THUGS_SURROUND,
+                    isComicPage = true,
+                    showFlashOnEnter = true,
+                    sfxBurst = "K.O.!!",
+                    isSubaru = true,
+                    comicPanels = listOf(
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.THUGS_SURROUND,
+                            sfxBurst = "CRACK!!",
+                            borderHex = 0xFFFFC145
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.PLAZA_ARRIVAL,
+                            sfxBurst = "SCATTER!",
+                            borderHex = 0xFFF57C2A
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.EMILIA_RESCUE,
+                            sfxBurst = "HUH?!",
+                            borderHex = 0xFF9AD5FF,
+                            portraitNpc = NpcId.EMILIA
+                        )
+                    )
+                ),
+                CutsceneSlide(
+                    title = "SECRET OUTCOME — NO RESCUE NEEDED",
+                    speaker = if (emiliaKnown) "EMILIA" else "SATELLA",
+                    caption = "I rushed in ready to freeze them... yet you drove all three street thugs off by yourself?! Even Puck is speechless!",
+                    visualKind = CutsceneVisualKind.EMILIA_RESCUE,
+                    sfxBurst = "MIRACLE!",
+                    portraitNpc = NpcId.EMILIA
+                )
+            ),
+            onFinishChainAction = "OPEN_ALLEY_SOLO_DIALOGUE",
+            onFinishToast = "★ FATE DEFIED! Alley King's Knuckles & Unbroken Emblem unlocked!"
+        )
+
+        /** Exception Cutscene 2: Subaru defies Loop 1's darkened Loot Cellar death and defeats Nightmare Elsa! */
+        fun buildLoop1CellarMiracleCutscene(emiliaKnown: Boolean): CutsceneSequence = CutsceneSequence(
+            id = "secret_loop1_cellar_miracle",
+            slides = listOf(
+                CutsceneSlide(
+                    title = "FATE SHATTERED — NIGHT ONE MIRACLE!",
+                    speaker = "ELSA GRANHIERT",
+                    caption = "Impossible... The dark cellar was mine! A nameless boy read every slash of my kukri in the pitch black?! ...Magnificent. Remember my warmth until next time!",
+                    visualKind = CutsceneVisualKind.LOOT_HOUSE_APPROACH,
+                    isComicPage = true,
+                    showFlashOnEnter = true,
+                    sfxBurst = "SHATTER!!",
+                    portraitNpc = NpcId.ELSA,
+                    comicPanels = listOf(
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.KONBINI_FORESHADOW,
+                            sfxBurst = "PARRY!!",
+                            borderHex = 0xFFFFD166
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.LOOT_HOUSE_APPROACH,
+                            sfxBurst = "CRACK!",
+                            borderHex = 0xFFE63946,
+                            portraitNpc = NpcId.ELSA
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.EMILIA_RESCUE,
+                            sfxBurst = "ICE BLAST!",
+                            borderHex = 0xFF9C4DFF,
+                            portraitNpc = NpcId.PUCK
+                        )
+                    )
+                ),
+                CutsceneSlide(
+                    title = "FIRST TIMELINE SAVED — DAWN BREAKS",
+                    speaker = if (emiliaKnown) "EMILIA" else "SATELLA",
+                    caption = "She fled through the shattered window, leaving her blade and cloak behind! Old Man Rom is still breathing—Puck, channel healing light right now!",
+                    visualKind = CutsceneVisualKind.NAME_REVEAL,
+                    showFlashOnEnter = true,
+                    sfxBurst = "REWRITTEN!",
+                    portraitNpc = NpcId.EMILIA
+                )
+            ),
+            onFinishChainAction = "OPEN_LOOP1_ELSA_MIRACLE_DIALOGUE",
+            onFinishToast = "★ NIGHT ONE MIRACLE! You shattered Loop 1's fatal destiny!"
+        )
+
+        /** Exception Cutscene 3: Subaru holds off Elsa alone in Loop 2, keeping both Rom and Felt alive! */
+        fun buildLoop2AmbushSurvivalCutscene(emiliaKnown: Boolean): CutsceneSequence = CutsceneSequence(
+            id = "secret_loop2_ambush_miracle",
+            slides = listOf(
+                CutsceneSlide(
+                    title = "FATE DEFIED — GUARDIAN OF THE CELLAR!",
+                    speaker = "OLD MAN ROM",
+                    caption = "He stood right in front of Felt and parried the Bowel Hunter's ambush blow for blow! That kid really is crazy—and he just sent her packing!",
+                    visualKind = CutsceneVisualKind.LOOT_HOUSE_APPROACH,
+                    isComicPage = true,
+                    showFlashOnEnter = true,
+                    sfxBurst = "CLANG!!",
+                    portraitNpc = NpcId.ROM,
+                    comicPanels = listOf(
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.LOOT_HOUSE_APPROACH,
+                            sfxBurst = "DEFLECT!",
+                            borderHex = 0xFFF4A261,
+                            portraitNpc = NpcId.ROM
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.KONBINI_FORESHADOW,
+                            sfxBurst = "RETREAT!",
+                            borderHex = 0xFFE63946,
+                            portraitNpc = NpcId.ELSA
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.PLAZA_ARRIVAL,
+                            sfxBurst = "SAFE!!",
+                            borderHex = 0xFFFFD166,
+                            portraitNpc = NpcId.FELT
+                        )
+                    )
+                ),
+                CutsceneSlide(
+                    title = "NOT A SINGLE CASUALTY",
+                    speaker = "FELT",
+                    caption = "Y-you idiot! Why jump in front of a lunatic assassin for a thief like me?! ...Tch. Take the shiny badge back—and wear my scarf, big bro!",
+                    visualKind = CutsceneVisualKind.EMILIA_RESCUE,
+                    sfxBurst = "SAVED!",
+                    portraitNpc = NpcId.FELT
+                )
+            ),
+            onFinishChainAction = "OPEN_LOOP2_ELSA_MIRACLE_DIALOGUE",
+            onFinishToast = "★ CELLAR GUARDIAN! Rom & Felt both survived Loop 2!"
+        )
+
+        /** Exception Cutscene 4: Subaru defeats Elsa on Loop 3+ without recruiting Reinhard! */
+        fun buildElsaSoloNoReinhardCutscene(emiliaKnown: Boolean): CutsceneSequence = CutsceneSequence(
+            id = "secret_elsa_solo_miracle",
+            slides = listOf(
+                CutsceneSlide(
+                    title = "FATE DEFIED — BEYOND THE SWORD SAINT!",
+                    speaker = "ELSA GRANHIERT",
+                    caption = "Haa... haa... No Sword Saint came bursting through that door—only you! Bleeding, defiant, and grinning through every loop's terror... Until we dance again, Subaru!",
+                    visualKind = CutsceneVisualKind.LOOT_HOUSE_APPROACH,
+                    isComicPage = true,
+                    showFlashOnEnter = true,
+                    sfxBurst = "BREAK!!",
+                    portraitNpc = NpcId.ELSA,
+                    comicPanels = listOf(
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.KONBINI_FORESHADOW,
+                            sfxBurst = "CLASH!!",
+                            borderHex = 0xFF9C4DFF,
+                            portraitNpc = NpcId.ELSA
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.EMILIA_RESCUE,
+                            sfxBurst = "SHATTER!",
+                            borderHex = 0xFF60A5FA,
+                            portraitNpc = NpcId.EMILIA
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.PLAZA_ARRIVAL,
+                            sfxBurst = "TOO LATE?!",
+                            borderHex = 0xFFF4C44E,
+                            portraitNpc = NpcId.REINHARD
+                        )
+                    )
+                ),
+                CutsceneSlide(
+                    title = "THE SWORD SAINT ARRIVES LATE",
+                    speaker = "REINHARD VAN ASTREA",
+                    caption = "I hurried as fast as my legs could carry me... yet the Bowel Hunter is already gone?! Subaru, you accomplished what even seasoned knights dread—without my blade.",
+                    visualKind = CutsceneVisualKind.NAME_REVEAL,
+                    showFlashOnEnter = true,
+                    sfxBurst = "RESPECT!",
+                    portraitNpc = NpcId.REINHARD
+                )
+            ),
+            onFinishChainAction = "OPEN_ELSA_SOLO_MIRACLE_DIALOGUE",
+            onFinishToast = "★ BEYOND THE SWORD SAINT! Elsa defeated without Reinhard!"
+        )
+
+        // ── RE:ZERO VOLUME 1 CANON STORY CUTSCENES (POST-STEP 13, LOOPS 2–4 & EPILOGUE) ──
+
+        fun buildLoop1CellarTragedyCutscene(emiliaKnown: Boolean): CutsceneSequence =
+            Vol1Cutscenes.buildLoop1CellarTragedyCutscene(emiliaKnown)
+
+        fun buildLoop2AwakeningCutscene(): CutsceneSequence =
+            Vol1Cutscenes.buildLoop2AwakeningCutscene()
+
+        fun buildLoop2BiddingWarCutscene(): CutsceneSequence =
+            Vol1Cutscenes.buildLoop2BiddingWarCutscene()
+
+        fun buildLoop3AwakeningCutscene(): CutsceneSequence =
+            Vol1Cutscenes.buildLoop3AwakeningCutscene()
+
+        fun buildLoop3SatellaTabooCutscene(emiliaKnown: Boolean): CutsceneSequence =
+            Vol1Cutscenes.buildLoop3SatellaTabooCutscene(emiliaKnown)
+
+        fun buildLoop3ChipsRealizationCutscene(): CutsceneSequence =
+            Vol1Cutscenes.buildLoop3ChipsRealizationCutscene()
+
+        fun buildLoop4AwakeningCutscene(): CutsceneSequence =
+            Vol1Cutscenes.buildLoop4AwakeningCutscene()
+
+        fun buildLoop4ReinhardAlleyCutscene(): CutsceneSequence =
+            Vol1Cutscenes.buildLoop4ReinhardAlleyCutscene()
+
+        fun buildLoop4ElsaSlumsNearMissCutscene(): CutsceneSequence =
+            Vol1Cutscenes.buildLoop4ElsaSlumsNearMissCutscene()
+
+        fun buildChapter5PuckBlockCutscene(emiliaKnown: Boolean): CutsceneSequence =
+            Vol1Cutscenes.buildChapter5PuckBlockCutscene(emiliaKnown)
+
+        fun buildReinhardSavesTheDayCutscene(emiliaKnown: Boolean): CutsceneSequence =
+            Vol1Cutscenes.buildReinhardSavesTheDayCutscene(emiliaKnown)
+
+        fun buildMoonIsWatchingEpilogueCutscene(): CutsceneSequence =
+            Vol1Cutscenes.buildMoonIsWatchingEpilogueCutscene()
     }
 }

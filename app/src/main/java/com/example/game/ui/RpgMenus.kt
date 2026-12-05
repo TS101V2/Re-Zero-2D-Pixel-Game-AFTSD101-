@@ -374,10 +374,12 @@ private fun InventoryTab(hud: HudUiState, onUseItem: (String) -> Unit) {
                     }
 
                     if (selectedItem.category == ItemCategory.CONSUMABLE) {
+                        val onCd = hud.potionCooldownSec > 0.04f
+                        val cdSec = kotlin.math.ceil(hud.potionCooldownSec).toInt().coerceAtLeast(1)
                         RetroPixelButton(
-                            text = "▶ USE ITEM",
+                            text = if (onCd) "⏳ COOLDOWN (${cdSec}s)" else "▶ USE ITEM",
                             onClick = { onUseItem(selectedItem.id) },
-                            accent = true,
+                            accent = !onCd,
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else if (selectedItem.category == ItemCategory.WEAPON ||

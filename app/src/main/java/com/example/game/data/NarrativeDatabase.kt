@@ -203,15 +203,45 @@ object NarrativeDatabase {
         }
 
         if (epilogueDone) {
-            val (remM, remX, remY) = npcPos(NpcId.REM, MapId.ROSWALL_COURTYARD, 320f, 340f)
-            return routeTo(
-                step = 1,
-                total = 3,
-                chapter = "ACT II",
-                objective = "Speak to Rem, Ram & Beatrice at Roswaal Manor Courtyard.",
-                destMap = remM, destX = remX, destY = remY,
-                destLabel = "REM", destNpc = NpcId.REM
-            )
+            val metRem = "met_rem_act2" in worldFlags || "met_rem_act2" in memory.permanentFlags
+            val metRam = "met_ram_act2" in worldFlags || "met_ram_act2" in memory.permanentFlags
+            val metBea = "met_beatrice_act2" in worldFlags || "met_beatrice_act2" in memory.permanentFlags
+            val metCount = listOf(metRem, metRam, metBea).count { it }
+            return when {
+                !metRem -> {
+                    val (remM, remX, remY) = npcPos(NpcId.REM, MapId.ROSWALL_COURTYARD, 320f, 340f)
+                    routeTo(
+                        step = 1, total = 4, chapter = "ACT II",
+                        objective = "Meet Rem at Roswaal Manor Courtyard ($metCount/3 greeted).",
+                        destMap = remM, destX = remX, destY = remY,
+                        destLabel = "REM", destNpc = NpcId.REM
+                    )
+                }
+                !metRam -> {
+                    val (ramM, ramX, ramY) = npcPos(NpcId.RAM, MapId.ROSWALL_COURTYARD, 390f, 340f)
+                    routeTo(
+                        step = 2, total = 4, chapter = "ACT II",
+                        objective = "Greet Ram at Roswaal Manor Courtyard ($metCount/3 greeted).",
+                        destMap = ramM, destX = ramX, destY = ramY,
+                        destLabel = "RAM", destNpc = NpcId.RAM
+                    )
+                }
+                !metBea -> {
+                    val (beaM, beaX, beaY) = npcPos(NpcId.BEATRICE, MapId.ROSWALL_COURTYARD, 460f, 280f)
+                    routeTo(
+                        step = 3, total = 4, chapter = "ACT II",
+                        objective = "Speak to Beatrice at Roswaal Manor Courtyard ($metCount/3 greeted).",
+                        destMap = beaM, destX = beaX, destY = beaY,
+                        destLabel = "BEATRICE", destNpc = NpcId.BEATRICE
+                    )
+                }
+                else -> routeTo(
+                    step = 4, total = 4, chapter = "ACT II",
+                    objective = "Patrol the Forest Trail & hunt the Wolgarm Alpha (optional: ask Reinhard about Felt).",
+                    destMap = MapId.FOREST_PATH, destX = 480f, destY = 260f,
+                    destLabel = "FOREST TRAIL"
+                )
+            }
         }
 
         if (loop == 1) {
@@ -308,38 +338,120 @@ object NarrativeDatabase {
         }
 
         if (loop == 2) {
-            return if (currentMapId == MapId.LOOT_CELLAR) {
-                routeTo(2, 4, "LOOP 2", "Negotiate with Old Man Rom using your Flip Phone!", MapId.LOOT_CELLAR, 320f, 196f, "ROM", destNpc = NpcId.ROM)
-            } else {
-                routeTo(1, 4, "LOOP 2", "Beat $silverName to the Slums Loot House and talk to Rom.", MapId.LOOT_CELLAR, 320f, 196f, "LOOT HOUSE")
+            return when {
+                "kadomon_loop2_talked" !in worldFlags && currentMapId == MapId.ROYAL_PLAZA -> {
+                    val (km, kx, ky) = npcPos(NpcId.KADOMON, MapId.ROYAL_PLAZA, 916f, 886f)
+                    routeTo(
+                        1, 5, "CH.2",
+                        "Check your noon reset with Kadomon at the Abble Stall (or head straight west!).",
+                        km, kx, ky, "KADOMON", destNpc = NpcId.KADOMON
+                    )
+                }
+                currentMapId == MapId.ROYAL_PLAZA -> routeTo(
+                    2, 5, "CH.2",
+                    "Cross through the Back Alley west of the Plaza toward the Slums.",
+                    MapId.BACK_ALLEY, 400f, 296f, "BACK ALLEY"
+                )
+                currentMapId == MapId.BACK_ALLEY -> routeTo(
+                    2, 5, "CH.2",
+                    "Push past Ton, Chin & Kan to reach the Slums District south!",
+                    MapId.SLUMS_DISTRICT, 480f, 250f, "SLUMS"
+                )
+                currentMapId != MapId.LOOT_CELLAR -> routeTo(
+                    3, 5, "CH.2",
+                    "Beat $silverName to Old Man Rom's Loot House across the canal!",
+                    MapId.LOOT_CELLAR, 320f, 196f, "LOOT HOUSE"
+                )
+                "loop2_negotiated" !in worldFlags && "loop2_bidding_seen" !in worldFlags -> routeTo(
+                    4, 5, "CH.2",
+                    "Give Rom the 3-part Cellar Password & offer your Flip Phone metia!",
+                    MapId.LOOT_CELLAR, 320f, 196f, "ROM", destNpc = NpcId.ROM
+                )
+                else -> routeTo(
+                    5, 5, "CH.2",
+                    "Elsa's bidding war turned lethal! Defend Rom & Felt in the cellar!",
+                    MapId.LOOT_CELLAR, 320f, 280f, "ELSA"
+                )
             }
         }
 
         if (loop == 3) {
-            return if ("emilia_offended_loop3" !in worldFlags) {
-                val (em, ex, ey) = npcPos(NpcId.EMILIA, MapId.ROYAL_PLAZA, 576f, 360f)
-                routeTo(1, 4, "LOOP 3", "Speak with $silverName in the Plaza (watch what you call her!).", em, ex, ey, silverName.uppercase(), destNpc = NpcId.EMILIA)
-            } else {
-                routeTo(2, 4, "LOOP 3", "Head toward the Slums Loot House before dusk falls.", MapId.LOOT_CELLAR, 320f, 196f, "LOOT HOUSE")
+            return when {
+                "emilia_offended_loop3" !in worldFlags -> {
+                    val (em, ex, ey) = npcPos(NpcId.EMILIA, MapId.ROYAL_PLAZA, 576f, 360f)
+                    routeTo(
+                        1, 4, "CH.3",
+                        "Speak with $silverName in the Royal Plaza (watch what you call her!).",
+                        em, ex, ey, silverName.uppercase(), destNpc = NpcId.EMILIA
+                    )
+                }
+                "loop3_chips_seen" !in worldFlags -> routeTo(
+                    2, 4, "CH.3",
+                    "Felt swiped the insignia! Chase her west into the Back Alley.",
+                    MapId.BACK_ALLEY, 412f, 296f, "BACK ALLEY"
+                )
+                "loop3_alley_survived" !in worldFlags -> routeTo(
+                    3, 4, "CH.3",
+                    "Unopened chips proved time looped! Survive the Back Alley ambush!",
+                    MapId.BACK_ALLEY, 388f, 304f, "AMBUSH!"
+                )
+                else -> routeTo(
+                    4, 4, "CH.3",
+                    "You defied the alley ambush! Head to the Slums Loot Cellar to face Solo Elsa!",
+                    MapId.LOOT_CELLAR, 320f, 240f, "LOOT HOUSE"
+                )
             }
         }
 
-        // Loop 4+: Final heroic loop!
+        // Loop 4+: Final heroic loop (Vol. 1 Chapters 4–5)!
         return when {
+            "kadomon_loop4_tip" !in worldFlags &&
+                "reinhard_recruited" !in worldFlags &&
+                currentMapId == MapId.ROYAL_PLAZA -> {
+                val (km, kx, ky) = npcPos(NpcId.KADOMON, MapId.ROYAL_PLAZA, 916f, 886f)
+                routeTo(
+                    1, 6, "CH.4",
+                    "Confirm the date (Tammuz 14th) & Plum's rescue with Kadomon.",
+                    km, kx, ky, "KADOMON", destNpc = NpcId.KADOMON
+                )
+            }
             "reinhard_recruited" !in worldFlags -> {
                 val (rm, rx, ry) = npcPos(NpcId.REINHARD, MapId.ROYAL_PLAZA, 176f, 296f)
-                routeTo(1, 4, "LOOP $loop", "Recruit Sword Saint Reinhard near the west plaza entrance!", rm, rx, ry, "REINHARD", destNpc = NpcId.REINHARD)
+                routeTo(
+                    2, 6, "CH.4",
+                    "Recruit Reinhard (west Plaza) — or shout 'GUARDS!' in the Back Alley!",
+                    rm, rx, ry, "REINHARD", destNpc = NpcId.REINHARD
+                )
             }
-            "emilia_allied_loop4" !in worldFlags -> {
+            "felt_intercepted_loop4" !in worldFlags && currentMapId != MapId.LOOT_CELLAR -> {
+                val (fm, fx, fy) = npcPos(NpcId.FELT, MapId.SLUMS_DISTRICT, 480f, 280f)
+                routeTo(
+                    3, 6, "CH.4",
+                    "Intercept Felt in the Slums before she hires ruffians to stall $silverName!",
+                    fm, fx, fy, "FELT", destNpc = NpcId.FELT
+                )
+            }
+            "emilia_allied_loop4" !in worldFlags && currentMapId != MapId.LOOT_CELLAR -> {
                 val (em, ex, ey) = npcPos(NpcId.EMILIA, MapId.ROYAL_PLAZA, 576f, 360f)
-                routeTo(2, 4, "LOOP $loop", "Warn $silverName about Elsa in the Royal Plaza.", em, ex, ey, silverName.uppercase(), destNpc = NpcId.EMILIA)
+                routeTo(
+                    4, 6, "CH.4",
+                    "Warn $silverName in the Royal Plaza so she arrives before sunset!",
+                    em, ex, ey, silverName.uppercase(), destNpc = NpcId.EMILIA
+                )
             }
             currentMapId != MapId.LOOT_CELLAR -> routeTo(
-                3, 4, "LOOP $loop", "Enter Rom's Loot House and survive Elsa until Reinhard arrives!",
+                5, 6, "CH.5",
+                "Enter Rom's Loot House, give the password, and rally for 'Puck! Block!!'",
                 MapId.LOOT_CELLAR, 320f, 280f, "LOOT HOUSE"
             )
+            "elsa_boss_started" !in worldFlags -> routeTo(
+                5, 6, "CH.5",
+                "Give Rom the 3-part password (or grab his oak club) & face Elsa!",
+                MapId.LOOT_CELLAR, 320f, 196f, "ROM", destNpc = NpcId.ROM
+            )
             else -> routeTo(
-                4, 4, "LOOP $loop", "Defeat or survive Elsa Granhiert in the Loot Cellar!",
+                6, 6, "CH.5",
+                "Survive or defeat Elsa Granhiert until Reinhard arrives!",
                 MapId.LOOT_CELLAR, 320f, 280f, "ELSA BOSS"
             )
         }
@@ -474,42 +586,74 @@ object NarrativeDatabase {
         val list = mutableListOf<QuestState>()
         val silverName = emiliaLabel(memory)
         if ("epilogue_completed" !in memory.permanentFlags) {
+            val mainTitle = when (loop) {
+                1 -> "Chapter 1: Story Mode — The Stolen Insignia"
+                2 -> "Chapter 2: A Struggle Too Late (Loop 2)"
+                3 -> "Chapter 3: Ending and Beginning (Loop 3)"
+                else -> "Chapters 4–5: Fourth Time's the Charm (Loop $loop)"
+            }
             val mainDesc = when (loop) {
                 1 -> "You were suddenly summoned to Lugunica's Royal Capital with zero local currency. Explore the Plaza, check the Back Alley, and find out what awaits."
-                2 -> "You died in the Loot Cellar—yet woke up right back at Kadomon's Abble stand! Beat the silver-haired girl to the Slums Loot Cellar and negotiate for the badge."
-                3 -> "Dead twice in half a day. Time has rewound again. Be careful who you call 'Satella', and watch the shadows around the Slums at dusk."
-                else -> "Fourth time's the charm! You understand Return by Death now. Seek help from the red-haired knight Reinhard near the Alley, reunite with $silverName, and survive Elsa in the Loot Cellar!"
+                2 -> "You died in the Loot Cellar—yet woke spotless at noon in front of Kadomon's stand! Race to Old Man Rom's cellar, pass the 3-part password, and outbid the killer with your Flip Phone metia."
+                3 -> "Killed twice in half a day. Time rewound again. Calling her 'Satella' is taboo—chase Felt into the Back Alley and uncover proof of the loop."
+                else -> "Tammuz 14th. Fourth time's the charm! Confirm Plum's rescue, recruit Sword Saint Reinhard, intercept Felt in the Slums, warn $silverName, and hold off Elsa until Reinhard saves the day!"
             }
             val obj = when (loop) {
                 1 -> "Talk to Kadomon at the Abble Stall to get your bearings."
-                2 -> "Go to the Slums Loot House and speak to Old Man Rom & Felt."
-                3 -> "Speak with $silverName in the Plaza or explore the Back Alley."
-                else -> "Recruit Reinhard's aid near the west plaza, then confront Elsa at the Loot House."
+                2 -> "Check in with Kadomon, then beat $silverName to the Slums Loot House."
+                3 -> "Speak with $silverName in the Royal Plaza (careful with that name!)."
+                else -> "Confirm Tammuz 14th with Kadomon, then recruit Reinhard."
+            }
+            val maxSteps = when (loop) {
+                1 -> 13
+                2 -> 5
+                3 -> 4
+                else -> 6
+            }
+            val loopHint = when (loop) {
+                1 -> "Follow the golden quest compass arrow and pulsing ! markers."
+                2 -> "Cellar Password: Rats → Poison | White Whale → Fishing Hook | Great Dragon → Burn in hell!"
+                3 -> "Wait for the sealed corn soup chips realization in the Back Alley!"
+                else -> "Tip: Shout 'GUARDS!' in the Back Alley or talk to Reinhard directly at the west Plaza."
             }
             list.add(
                 QuestState(
                     id = "main_vol1",
-                    title = if (loop == 1) "Chapter 1: Story Mode — The Stolen Insignia" else "Act I: The Returning World (Loop $loop)",
+                    title = mainTitle,
                     isMain = true,
                     description = mainDesc,
                     objectiveText = obj,
-                    loopHint = if (loop >= 2) "Persistent Knowledge: Rom's Loot House is across the Slums canal." else "Follow the golden quest compass arrow and pulsing ! markers.",
+                    loopHint = loopHint,
                     status = QuestStatus.ACTIVE,
                     progress = 0,
-                    maxProgress = if (loop == 1) 13 else 4
+                    maxProgress = maxSteps
                 )
             )
         } else {
+            val (mainTitle, mainDoneDesc) = when {
+                "secret_loop1_elsa_clear" in memory.permanentFlags ->
+                    "Act I: Night One Miracle ★" to
+                        "Without waiting for fate to claim you, you shattered Nightmare Elsa's Loop 1 ambush in the darkened Loot Cellar and learned Emilia's true name!"
+                "secret_loop2_elsa_clear" in memory.permanentFlags ->
+                    "Act I: Guardian of the Cellar ★" to
+                        "You defied Loop 2's fatal negotiation ambush alone, saving both Old Man Rom and Felt, and learned Emilia's true name!"
+                "secret_elsa_without_reinhard" in memory.permanentFlags ->
+                    "Act I: Beyond the Sword Saint ★" to
+                        "Without calling on Reinhard's blade, you drove off Elsa Granhiert on your own and learned Emilia's true name!"
+                else ->
+                    "Act I: The Moon is Watching" to
+                        "With Reinhard's aid, Elsa fled across the rooftops, the insignia returned to Emilia, and the Royal Selection began."
+            }
             list.add(
                 QuestState(
                     id = "main_vol1",
-                    title = "Act I: The Moon is Watching",
+                    title = mainTitle,
                     isMain = true,
-                    description = "With Reinhard's aid, you survived Elsa Granhiert and learned Emilia's true name.",
+                    description = mainDoneDesc,
                     objectiveText = "Journey east past the Forest Trail to Roswaal Manor Courtyard.",
                     status = QuestStatus.COMPLETED,
-                    progress = 4,
-                    maxProgress = 4
+                    progress = 6,
+                    maxProgress = 6
                 )
             )
             list.add(
@@ -517,27 +661,125 @@ object NarrativeDatabase {
                     id = "main_mansion",
                     title = "Act II: Starting Life at Roswaal Manor",
                     isMain = true,
-                    description = "Emilia brought you to Roswaal's estate. Meet Rem, Ram, and Beatrice, and keep watch over the Forest Trail.",
-                    objectiveText = "Speak to Rem, Ram, and Beatrice in Roswaal Manor Courtyard.",
+                    description = "Emilia brought you to Roswaal's estate after mending your wound. Meet Rem, Ram, and Beatrice, and keep watch over the Forest Trail.",
+                    objectiveText = "Greet Rem, Ram, and Beatrice in Roswaal Manor Courtyard.",
                     status = QuestStatus.ACTIVE,
                     progress = 0,
                     maxProgress = 3
                 )
             )
+            val feltAsked = "asked_about_felt_royal" in memory.permanentFlags
+            list.add(
+                QuestState(
+                    id = "side_where_is_felt",
+                    title = "The Royal Selection & Felt",
+                    isMain = false,
+                    description = "The Dragon Insignia flashed brilliantly in Felt's hand before Reinhard took her away into protective custody.",
+                    objectiveText = if (feltAsked) "Learned about the Royal Selection candidates from Reinhard & Rom." else "Ask Reinhard (Plaza) or Old Man Rom (Loot Cellar) about Felt & the Royal Selection.",
+                    loopHint = "Both Emilia and Felt are linked to Lugunica's Royal Selection.",
+                    status = if (feltAsked) QuestStatus.COMPLETED else QuestStatus.ACTIVE,
+                    progress = if (feltAsked) 1 else 0,
+                    maxProgress = 1
+                )
+            )
         }
 
+        val alleySoloDone = "secret_beat_alley_thugs_solo" in memory.permanentFlags
         list.add(
             QuestState(
                 id = "side_alley_brawl",
                 title = "Back Alley Hazing",
                 isMain = false,
                 description = "Ton, Chin, and Kan extort newcomers in the Lugunica Back Alley.",
-                objectiveText = "Defeat or fend off the three Back Alley thugs.",
-                status = QuestStatus.ACTIVE,
-                progress = 0,
+                objectiveText = if (alleySoloDone) "Defeated Ton, Chin & Kan completely solo!" else "Defeat or fend off the three Back Alley thugs.",
+                status = if (alleySoloDone) QuestStatus.COMPLETED else QuestStatus.ACTIVE,
+                progress = if (alleySoloDone) 3 else 0,
                 maxProgress = 3
             )
         )
+        list.addAll(buildFateDefierQuests(memory))
+        return list
+    }
+
+    /** Permanent completed secret quest cards recording every mandatory-death scenario the player defied. */
+    fun buildFateDefierQuests(memory: PersistentMemory): List<QuestState> {
+        val flags = memory.permanentFlags
+        val list = mutableListOf<QuestState>()
+        if ("secret_beat_alley_thugs_solo" in flags) {
+            list.add(
+                QuestState(
+                    id = "secret_fate_defier_alley",
+                    title = "[FATE DEFIED] Unbroken in the Alley",
+                    isMain = false,
+                    description = "Refused to fall in the scripted Loop 1 Back Alley ambush and defeated all three elite thugs—Ton, Chin, and Kan—without magic rescue.",
+                    objectiveText = "Rewarded: Alley King's Knuckles, Unbroken Emblem, +${com.example.game.engine.GameBalance.SECRET_ALLEY_SOLO_COINS}c & +${com.example.game.engine.GameBalance.SECRET_ALLEY_SOLO_SP} SP.",
+                    loopHint = "Secret Fate-Defier Record — persists across every loop.",
+                    status = QuestStatus.COMPLETED,
+                    progress = 1,
+                    maxProgress = 1
+                )
+            )
+        }
+        if ("secret_loop1_elsa_clear" in flags) {
+            list.add(
+                QuestState(
+                    id = "secret_fate_defier_l1",
+                    title = "[FATE DEFIED] First-Night Miracle",
+                    isMain = false,
+                    description = "Chose to fight instead of freezing in Loop 1's darkened Loot Cellar and conquered Nightmare Elsa Granhiert on Night One!",
+                    objectiveText = "Rewarded: Fatebreaker's Shadow Cloak, Crimson Kukri Fang, +${com.example.game.engine.GameBalance.SECRET_LOOP1_ELSA_COINS}c & +${com.example.game.engine.GameBalance.SECRET_LOOP1_ELSA_SP} SP.",
+                    loopHint = "Secret Fate-Defier Record — Loop 1 fatal destiny rewritten.",
+                    status = QuestStatus.COMPLETED,
+                    progress = 1,
+                    maxProgress = 1
+                )
+            )
+        }
+        if ("secret_loop2_elsa_clear" in flags) {
+            list.add(
+                QuestState(
+                    id = "secret_fate_defier_l2",
+                    title = "[FATE DEFIED] Guardian of the Cellar",
+                    isMain = false,
+                    description = "Stood alone against Overdriven Elsa during the Loop 2 negotiation ambush, protecting both Old Man Rom and Felt without a single casualty.",
+                    objectiveText = "Rewarded: Old Man Rom's War Club, Felt's Gale Scarf, +${com.example.game.engine.GameBalance.SECRET_LOOP2_ELSA_COINS}c & +${com.example.game.engine.GameBalance.SECRET_LOOP2_ELSA_SP} SP.",
+                    loopHint = "Secret Fate-Defier Record — Loop 2 ambush broken.",
+                    status = QuestStatus.COMPLETED,
+                    progress = 1,
+                    maxProgress = 1
+                )
+            )
+        }
+        if ("secret_elsa_without_reinhard" in flags) {
+            list.add(
+                QuestState(
+                    id = "secret_fate_defier_solo_elsa",
+                    title = "[FATE DEFIED] Beyond the Sword Saint",
+                    isMain = false,
+                    description = "Faced Elsa Granhiert inside the Loot Cellar without recruiting Reinhard van Astrea and drove her back yourself.",
+                    objectiveText = "Rewarded: Signet of the Defied Loop, +${com.example.game.engine.GameBalance.SECRET_SOLO_ELSA_COINS}c & +${com.example.game.engine.GameBalance.SECRET_SOLO_ELSA_SP} SP.",
+                    loopHint = "Secret Fate-Defier Record — even Reinhard arrived astonished.",
+                    status = QuestStatus.COMPLETED,
+                    progress = 1,
+                    maxProgress = 1
+                )
+            )
+        }
+        if ("secret_zero_death_arc1" in flags) {
+            list.add(
+                QuestState(
+                    id = "secret_zero_death_crown",
+                    title = "[MIRACLE] Unbroken Timeline — Zero Deaths",
+                    isMain = false,
+                    description = "Cleared all of Arc 1 without dying a single time. Return by Death remained slumbering in the dark.",
+                    objectiveText = "Rewarded: Unbroken Timeline Crown, +${com.example.game.engine.GameBalance.SECRET_ZERO_DEATH_COINS}c & +${com.example.game.engine.GameBalance.SECRET_ZERO_DEATH_SP} SP.",
+                    loopHint = "Legendary Miracle — true deathless timeline.",
+                    status = QuestStatus.COMPLETED,
+                    progress = 1,
+                    maxProgress = 1
+                )
+            )
+        }
         return list
     }
 
@@ -839,50 +1081,63 @@ object NarrativeDatabase {
             )
         }
 
-        // Loop 2+ & Post-Epilogue dialogue (retains Return by Death dramatic memory!)
-        val greeting = when {
-            loop == 2 ->
-                "Whoa, easy there! You look like you just saw a ghost! You want an abble, kid?"
-            loop >= 3 ->
-                "Hey, kiddo! Still broke as the sky is blue? Come on, don't block the customers unless you're buying!"
-            else ->
-                "Need fresh Lugunica abbles or travel supplies? Twelve copper each!"
+        // Loop 2+ & Post-Epilogue dialogue (retains Return by Death dramatic Vol. 1 memory!)
+        if ("epilogue_completed" !in memory.permanentFlags && loop == 2) {
+            return DialogueNode(
+                id = "kadomon_loop2",
+                lines = listOf(
+                    DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Surprised", text = "Whoa, easy there! You look like you just saw a ghost! You staring at my abbles or actually buying, kid?"),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Shocked", text = "(Noon sunlight again... My tracksuit is completely spotless—no blood, no slash across my gut! If time really reset, I'll beat her straight to Rom's Loot Cellar!)")
+                ),
+                onFinishWorldFlag = "kadomon_loop2_talked",
+                choices = listOf(
+                    DialogueChoice(id = "kadomon_l2_buy", text = "Browse Abble Stand Shop", openShopId = "kadomon_stand", setWorldFlag = "kadomon_loop2_talked"),
+                    DialogueChoice(id = "kadomon_l2_slums", text = "Ask the quickest way to the Slums", nextNodeId = "kadomon_slums_reply", setWorldFlag = "kadomon_loop2_talked"),
+                    DialogueChoice(id = "kadomon_l2_go", text = "Race west toward the Loot Cellar!", setWorldFlag = "kadomon_loop2_talked")
+                )
+            )
         }
+
+        if ("epilogue_completed" !in memory.permanentFlags && loop == 3) {
+            return DialogueNode(
+                id = "kadomon_loop3",
+                lines = listOf(
+                    DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Concerned", text = "Sheesh, good thing I splashed cold water on your face! Thought you were gonna keel over right in front of my cart, kid!"),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Shaken", text = "(My knees just gave out... Killed twice in half a day. Wait—I can see silver hair shining across the Royal Plaza! I have to talk to her!)")
+                ),
+                onFinishWorldFlag = "kadomon_intro",
+                choices = listOf(
+                    DialogueChoice(id = "kadomon_l3_buy", text = "Stock up on Abbles & Salves", openShopId = "kadomon_stand", setWorldFlag = "kadomon_intro"),
+                    DialogueChoice(id = "kadomon_l3_silver", text = "Ask about the silver-haired girl", nextNodeId = "kadomon_silver_reply", setWorldFlag = "kadomon_intro"),
+                    DialogueChoice(id = "kadomon_l3_go", text = "Go speak with her in the Plaza", setWorldFlag = "kadomon_intro")
+                )
+            )
+        }
+
+        if ("epilogue_completed" !in memory.permanentFlags && loop >= 4) {
+            return DialogueNode(
+                id = "kadomon_loop4",
+                lines = listOf(
+                    DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Hearty", text = "Today's date? It's the 14th of Tammuz, kid! Why the funny face—wait, you're penniless too, huh? Funny thing, a penniless silver-haired girl just brought my lost Plum back a bit ago!"),
+                    DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Amazed", text = "Plum gave her a red flower ornament as thanks! Heard that same girl chased off some alley punks earlier and left FOUR big icicle holes punched right into a brick wall!"),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Determined", text = "(Tammuz 14th confirmed! Even without me, she still stopped to save Plum and blast those alley walls! Now I just need to recruit Reinhard and intercept Felt in the Slums!)")
+                ),
+                onFinishWorldFlag = "kadomon_loop4_tip",
+                choices = listOf(
+                    DialogueChoice(id = "kadomon_l4_buy", text = "Stock up for the final showdown!", openShopId = "kadomon_stand", setWorldFlag = "kadomon_loop4_tip"),
+                    DialogueChoice(id = "kadomon_l4_go", text = "Head west to recruit Reinhard!", setWorldFlag = "kadomon_loop4_tip")
+                )
+            )
+        }
+
         return DialogueNode(
             id = "kadomon_main",
             lines = listOf(
-                DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Gruff", text = greeting),
-                DialogueLine(
-                    "Subaru Natsuki",
-                    isSubaruSpeaking = true,
-                    emotion = "Determined",
-                    text = "(Right back in front of the fruit stand... My wounds are completely gone. Return by Death really rewound everything!)"
-                )
+                DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Warm", text = "Hey there, hero of the capital! Need fresh Lugunica abbles or travel supplies before heading to Roswaal Manor? Twelve copper each!")
             ),
             choices = listOf(
-                DialogueChoice(
-                    id = "kadomon_buy",
-                    text = "Browse Abble Stand Shop",
-                    openShopId = "kadomon_stand",
-                    setWorldFlag = "kadomon_intro"
-                ),
-                DialogueChoice(
-                    id = "kadomon_ask_silver",
-                    text = "Ask about a silver-haired girl",
-                    nextNodeId = "kadomon_silver_reply",
-                    setWorldFlag = "kadomon_intro"
-                ),
-                DialogueChoice(
-                    id = "kadomon_ask_slums",
-                    text = "Ask the way to the Slums District",
-                    nextNodeId = "kadomon_slums_reply",
-                    setWorldFlag = "kadomon_intro"
-                ),
-                DialogueChoice(
-                    id = "kadomon_leave",
-                    text = "Head out into the Plaza",
-                    setWorldFlag = "kadomon_intro"
-                )
+                DialogueChoice(id = "kadomon_buy", text = "Browse Abble Stand Shop", openShopId = "kadomon_stand", setWorldFlag = "kadomon_intro"),
+                DialogueChoice(id = "kadomon_leave", text = "Head out into the Plaza", setWorldFlag = "kadomon_intro")
             )
         )
     }
@@ -932,7 +1187,7 @@ object NarrativeDatabase {
             id = "plum_lost",
             lines = listOf(
                 DialogueLine("Plum Risch", NpcId.PLUM, emotion = "Teary", text = "Sniff... I let go of Papa's hand near the fountain plaza, and now I can't see his green hair anywhere..."),
-                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Gentle", text = if (loop >= 2) "Hey, don't cry, Plum! Your dad's right over at the Abble stand south-west of the fountain. Let's get you back!" else "Whoa, easy there, kiddo! Wait—aren't you the fruit vendor's daughter? Come on, Kadomon's stand is just over by the plaza!")
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Gentle", text = if (loop >= 2) "Hey, don't cry, Plum! Watch this magic trick with my notched 10-yen coin—ta-da! Your dad's right over at the Abble stand south-west of the fountain!" else "Whoa, easy there, kiddo! Look—check out this magic notched 10-yen coin! Pretty cool, huh? Wait—I love your red flower ornament! Come on, Kadomon's stand is just over by the plaza!")
             ),
             choices = listOf(
                 DialogueChoice(
@@ -1135,10 +1390,38 @@ object NarrativeDatabase {
             return DialogueNode(
                 id = "felt_loop2",
                 lines = listOf(
-                    DialogueLine("Felt", NpcId.FELT, emotion = "Surprised", text = "Huh? You're offering a magic metia that freezes your own portrait in light?! Rom, is this thing actually worth twenty gold?!"),
+                    DialogueLine("Felt", NpcId.FELT, emotion = "Surprised", text = "Huh? You're offering a magic metia that freezes your own portrait in light?! Rom, is this thing actually worth twenty blessed gold?!"),
                     DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Urgent", text = "Listen to me, Felt—don't sell that badge to the dark-haired woman! She's going to kill everyone in this cellar!")
                 ),
                 onFinishWorldFlag = "felt_warned_loop2"
+            )
+        }
+        if (loop >= 4 && "epilogue_completed" !in memory.permanentFlags) {
+            if ("felt_intercepted_loop4" !in worldFlags) {
+                return DialogueNode(
+                    id = "felt_loop4_intercept",
+                    lines = listOf(
+                        DialogueLine("Felt", NpcId.FELT, emotion = "Shocked", text = "Gah—!! What the hell was that bright white flash?! Did you just steal my soul with that shiny box?!"),
+                        DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Urgent", text = "Just my flip phone camera! Listen, Felt—DON'T hire those slum ruffians to stall the silver-haired girl! I know you want twenty blessed gold coins to escape the slums together with Old Man Rom!"),
+                        DialogueLine("Felt", NpcId.FELT, emotion = "Astonished", text = "W-who are you?! How'd you know about Rom and—Wait... fine! I'll cancel the stall job if you haul yourself straight to the Loot House and show Old Man Rom that glowing metia!"),
+                        DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Grinning", text = "(YES! With no ruffians slowing her down, she'll reach the Loot House BEFORE sunset while Puck is still awake!)")
+                    ),
+                    onFinishWorldFlag = "felt_intercepted_loop4",
+                    choices = listOf(
+                        DialogueChoice(
+                            id = "felt_l4_ok",
+                            text = "Warn her not to trust the buyer & go warn $silverName!",
+                            affinityDelta = 12,
+                            setWorldFlag = "felt_intercepted_loop4"
+                        )
+                    )
+                )
+            }
+            return DialogueNode(
+                id = "felt_loop4_waiting",
+                lines = listOf(
+                    DialogueLine("Felt", NpcId.FELT, emotion = "Focused", text = "I already called off those ruffians like you begged, tracksuit! I'll meet you at Old Man Rom's Loot House—don't be late!")
+                )
             )
         }
         return DialogueNode(
@@ -1152,45 +1435,136 @@ object NarrativeDatabase {
 
     private fun romDialogue(loop: Int, worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
         val silverName = emiliaLabel(memory)
+        if ("epilogue_completed" in memory.permanentFlags) {
+            val savedText = when {
+                "secret_loop1_elsa_clear" in memory.permanentFlags ->
+                    "Still can't believe you held off that monster in the pitch dark on your very first night here, kid! My fence gives you our finest rate anytime!"
+                "secret_loop2_elsa_clear" in memory.permanentFlags ->
+                    "Me and Felt both owe you our hides, boy! Swing that giant's war club with pride—and browse my stock whenever you please."
+                else ->
+                    "Glad to see you still breathing, tracksuit! Feel free to trade or fence your spoils here."
+            }
+            return DialogueNode(
+                id = "rom_post_epilogue",
+                lines = listOf(
+                    DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Hearty", text = savedText),
+                    DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Thoughtful", text = "My ribs are still bandaged up from that crazy woman's blade, though Emilia's healing kept me breathing. Hard to believe that red-haired knight took our little Felt away because of the Royal Selection...")
+                ),
+                onFinishMemoryFlag = "asked_about_felt_royal",
+                onFinishCompleteQuest = "side_where_is_felt",
+                choices = listOf(
+                    DialogueChoice(id = "rom_post_fence", text = "Browse Rom's Fence (+5% sell rate)", openShopId = "rom_fence"),
+                    DialogueChoice(id = "rom_post_bye", text = "Felt's tough—she'll be fine, Rom!")
+                )
+            )
+        }
+        if (loop == 1 && "loop1_elsa_defiance_started" in worldFlags && "elsa_defeated" !in worldFlags) {
+            return DialogueNode(
+                id = "rom_loop1_fighting",
+                lines = listOf(
+                    DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Urgent", text = "Ghh—keep moving, kid! Dodge those curved blades in the dark and shatter her ward cloak!")
+                )
+            )
+        }
         if (loop == 1 && "loop1_cellar_death" !in worldFlags) {
             return DialogueNode(
                 id = "rom_loop1_death",
                 lines = listOf(
-                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Horrified", text = "W-what is this metallic smell...? The floor is soaked in blood... That giant old man—his chest is sliced wide open!"),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Horrified", text = "W-what is this metallic smell...? The floor is soaked in blood... That giant old man—he's badly slashed!"),
                     DialogueLine("Elsa Granhiert", NpcId.ELSA, emotion = "Sinister", text = "Oh my... another little moth wandered into the cellar before closing time. Let's see the color of your insides."),
-                    DialogueLine(silverName, NpcId.EMILIA, emotion = "Shocked", text = "—baru?! No!!"),
-                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Fading", text = "(It's burning... hot... I can't let $silverName die like this... Just you wait... I'm going to find a way to save you...)")
+                    DialogueLine(silverName, NpcId.EMILIA, emotion = "Shocked", text = "—baru?! Watch out behind you!!"),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Defiant", text = "(Every instinct screams I'm going to die here... Her aura is overwhelming—yet if I freeze, both of us die right now!)")
                 ),
-                onFinishWorldFlag = "loop1_cellar_death",
-                onFinishTriggerDeath = "Slain in the darkened Loot Cellar by Elsa Granhiert (Loop 1)"
+                choices = listOf(
+                    DialogueChoice(
+                        id = "rom_l1_defy",
+                        text = "[FATE DEFIER] Defy death & fight Elsa! (EXTREME)",
+                        setWorldFlag = "loop1_elsa_defiance_started"
+                    ),
+                    DialogueChoice(
+                        id = "rom_l1_freeze",
+                        text = "Freeze as the curved blade flashes...",
+                        setWorldFlag = "loop1_cellar_death",
+                        triggerDeathReason = "Slain in the darkened Loot Cellar by Elsa Granhiert (Loop 1)"
+                    )
+                )
+            )
+        }
+
+        if (loop == 2 && "loop2_elsa_defiance_started" in worldFlags && "elsa_defeated" !in worldFlags) {
+            return DialogueNode(
+                id = "rom_loop2_fighting",
+                lines = listOf(
+                    DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Urgent", text = "Felt's behind me! Watch her leaping spin-slash, kid—she's faster than a wild mabeast!")
+                )
             )
         }
 
         if (loop == 2 && "loop2_negotiated" !in worldFlags) {
-            return DialogueNode(
-                id = "rom_loop2",
-                lines = listOf(
-                    DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Suspicious", text = "Who told you where this cellar is?! Wait... you're the guy offering to outbid our client for that silver-haired girl's badge?"),
-                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Bold", text = "I'll trade this rare Silver Flip Phone metia! But whatever happens next—when that cloaked woman walks through that door, DO NOT trust her!")
-                ),
-                onFinishWorldFlag = "loop2_negotiated",
-                onFinishMemoryFlag = "know_elsa_bowel_hunter",
-                choices = listOf(
+            val l2Choices = buildList {
+                if ("loop2_password_passed" !in worldFlags) {
+                    add(
+                        DialogueChoice(
+                            id = "rom_l2_password",
+                            text = "Answer the 3-part Cellar Password!",
+                            nextNodeId = "cellar_pw_1",
+                            setWorldFlag = "met_rom_loop2"
+                        )
+                    )
+                }
+                add(
                     DialogueChoice(
                         id = "rom_l2_show_phone",
-                        text = "Show Flip Phone camera & wait for Elsa",
-                        nextNodeId = "elsa_loop2_ambush",
-                        setWorldFlag = "elsa_arrived_loop2"
-                    ),
+                        text = "Share Corn Soup Chips & show Flip Phone metia!",
+                        setWorldFlag = "trigger_loop2_bidding_cutscene"
+                    )
+                )
+                add(
                     DialogueChoice(
                         id = "rom_l2_fence",
                         text = "Browse Rom's Fence & Gear (+5% sell rate)",
                         openShopId = "rom_fence"
                     )
                 )
+            }
+            return DialogueNode(
+                id = "rom_loop2",
+                lines = listOf(
+                    DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Suspicious", text = "Who told you where this cellar is?! Nobody does business inside without the three-part password—and proof you can actually outbid our client!"),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Bold", text = "I'll trade this rare Silver Flip Phone metia and share my corn soup chips! Just whatever happens when that dark-haired buyer walks in—DO NOT trust her!")
+                ),
+                onFinishWorldFlag = "loop2_negotiated",
+                onFinishMemoryFlag = "know_elsa_bowel_hunter",
+                choices = l2Choices
             )
         }
 
+        val l4Choices = buildList {
+            if ("loop4_password_passed" !in worldFlags && "elsa_boss_started" !in worldFlags) {
+                add(
+                    DialogueChoice(
+                        id = "rom_l4_password",
+                        text = "Give the 3-part Cellar Password (with jokes!)",
+                        nextNodeId = "cellar_pw_1"
+                    )
+                )
+            }
+            add(
+                DialogueChoice(
+                    id = "rom_l4_fight",
+                    text = "Grab the oak club & hold the line!",
+                    giveItemId = "wooden_club",
+                    setWorldFlag = "rom_gave_club"
+                )
+            )
+            add(
+                DialogueChoice(
+                    id = "rom_l4_fence",
+                    text = "Trade gear at Rom's Fence first (+5% sell)",
+                    openShopId = "rom_fence"
+                )
+            )
+        }
         return DialogueNode(
             id = "rom_loop4",
             lines = listOf(
@@ -1199,23 +1573,32 @@ object NarrativeDatabase {
             ),
             onFinishGiveItem = "wooden_club",
             onFinishWorldFlag = "rom_gave_club",
-            choices = listOf(
-                DialogueChoice(
-                    id = "rom_l4_fight",
-                    text = "Grab the oak club & hold the line!",
-                    giveItemId = "wooden_club",
-                    setWorldFlag = "rom_gave_club"
-                ),
-                DialogueChoice(
-                    id = "rom_l4_fence",
-                    text = "Trade gear at Rom's Fence first (+5% sell)",
-                    openShopId = "rom_fence"
-                )
-            )
+            choices = l4Choices
         )
     }
 
     private fun reinhardDialogue(loop: Int, worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
+        if ("epilogue_completed" in memory.permanentFlags) {
+            val praise = when {
+                "secret_zero_death_arc1" in memory.permanentFlags ->
+                    "Subaru... defeating the Bowel Hunter on your very first night in Lugunica without a scratch on your spirit—I have met many heroes, yet never anyone like you."
+                "secret_loop1_elsa_clear" in memory.permanentFlags || "secret_loop2_elsa_clear" in memory.permanentFlags ->
+                    "To think you turned back Elsa Granhiert in that cramped cellar before I even reached the slums! Truly, Lugunica owes you a debt of gratitude."
+                "secret_elsa_without_reinhard" in memory.permanentFlags ->
+                    "You held off and drove back the Bowel Hunter completely without my blade, Subaru. Any knight of the Royal Guard would salute your courage."
+                else ->
+                    "I am glad you and Lady Emilia made it out safely, Subaru. May fortune smile upon your road to Roswaal Manor."
+            }
+            return DialogueNode(
+                id = "reinhard_post_epilogue",
+                lines = listOf(
+                    DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Noble", text = praise),
+                    DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Serious", text = "As for Felt... when Lady Emilia's Dragon Insignia flashed in her palm, it proved her connection to the Royal Selection—far bigger than ordinary theft. She is safe in Astrea care until the council convenes.")
+                ),
+                onFinishMemoryFlag = "asked_about_felt_royal",
+                onFinishCompleteQuest = "side_where_is_felt"
+            )
+        }
         // Strict Loop 1 gating: Subaru hasn't met Elsa or died yet, so NEVER reference Bowel Hunter or thugs prematurely!
         if (loop == 1 && "epilogue_completed" !in memory.permanentFlags) {
             val step = currentLoop1StoryStep(worldFlags)
@@ -1267,20 +1650,36 @@ object NarrativeDatabase {
     }
 
     private fun elsaDialogue(loop: Int, worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
-        if (loop <= 2) {
+        if (loop == 2) {
             return DialogueNode(
                 id = "elsa_loop2_deadly",
                 lines = listOf(
                     DialogueLine("Elsa Granhiert", NpcId.ELSA, emotion = "Ecstatic", text = "Negotiations are off, I'm afraid. Let me taste the warmth of your belly before the night grows cold!"),
-                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Panicked", text = "(She's too fast—I can't even track her kukri without backup!!)")
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Panicked", text = "(She's overwhelmingly strong without Reinhard! Only perfect parries, dodges, and breaking her 3 magic-ward charges can beat her!)")
+                ),
+                choices = listOf(
+                    DialogueChoice(
+                        id = "elsa_l2_direct_defy",
+                        text = "[FATE DEFIER] Challenge Elsa alone! (EXTREME)",
+                        setWorldFlag = "loop2_elsa_defiance_started"
+                    ),
+                    DialogueChoice(
+                        id = "elsa_l2_direct_back",
+                        text = "Step back toward Rom first"
+                    )
                 )
             )
+        }
+        val soloHint = if ("reinhard_recruited" !in worldFlags) {
+            "(Reinhard isn't coming! She's at full lethal fury—survive to 0 HP for a secret Fate-Defier miracle, or return after recruiting Reinhard!)"
+        } else {
+            "(Her dark coat blocks magic strikes—break that ward, dodge her kukri lunges, and hold out until Reinhard arrives!)"
         }
         return DialogueNode(
             id = "elsa_loop4_boss",
             lines = listOf(
                 DialogueLine("Elsa Granhiert", NpcId.ELSA, emotion = "Smiling", text = "A curious little boy who seems to know my name and my blade... How delightfully thrilling! Let us dance!"),
-                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Resolute", text = "(Her dark coat blocks ONE magic strike—we have to break that ward, dodge her kukri lunges, and hold out until Reinhard arrives!)")
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Resolute", text = soloHint)
             ),
             onFinishWorldFlag = "elsa_boss_started",
             onFinishMemoryFlag = "elsa_coat_learned",
@@ -1319,6 +1718,8 @@ object NarrativeDatabase {
                 DialogueLine("Rem", NpcId.REM, emotion = "Focused", text = "However, Wolgarm mabeasts have been spotted prowling the Forest Trail nearby. Please allow Rem to accompany you with her morningstar flail!"),
                 DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Cheery", text = "With Rem's morningstar and Huma water magic on our side, no mabeast stands a chance!")
             ),
+            onFinishWorldFlag = "met_rem_act2",
+            onFinishMemoryFlag = "met_rem_act2",
             onFinishUnlockCharacter = PlayableCharacterId.REM,
             onFinishStartQuest = "side_mabeast_hunt",
             choices = listOf(
@@ -1340,6 +1741,8 @@ object NarrativeDatabase {
                 DialogueLine("Ram", NpcId.RAM, emotion = "Deadpan", text = "Ha. Barusu actually survived the capital without embarrassing Lady Emilia completely? Miracles never cease."),
                 DialogueLine("Ram", NpcId.RAM, emotion = "Sharp", text = "If you must wander into the woods, take Ram's Fura wind blades with you—only because Rem would fret if you collapsed.")
             ),
+            onFinishWorldFlag = "met_ram_act2",
+            onFinishMemoryFlag = "met_ram_act2",
             onFinishUnlockCharacter = PlayableCharacterId.RAM,
             choices = listOf(
                 DialogueChoice(
@@ -1361,6 +1764,8 @@ object NarrativeDatabase {
                 DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Curious", text = "Beako! Wait—did you just say I smell like a witch?! Wait... is that why Return by Death feels like dark shadow hands?!"),
                 DialogueLine("Beatrice", NpcId.BEATRICE, emotion = "Guarded", text = "...Do not speak carelessly of things you do not grasp, in fact. Bring Betty a Torn Library Folio from the forest ruins if you want Yin magic assistance.")
             ),
+            onFinishWorldFlag = "met_beatrice_act2",
+            onFinishMemoryFlag = "met_beatrice_act2",
             onFinishUnlockCharacter = PlayableCharacterId.BEATRICE,
             onFinishStartQuest = "side_beatrice_folio"
         )
@@ -1547,9 +1952,21 @@ object NarrativeDatabase {
             id = "elsa_loop2_ambush",
             lines = listOf(
                 DialogueLine("Elsa Granhiert", NpcId.ELSA, emotion = "Sinister", text = "What a fascinating little box... Yet I'm afraid my true client didn't ask for witnesses. Farewell, brave boy."),
-                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Urgent", text = "Gah—!! Run, kid!! She cut through my club like paper!!")
+                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Urgent", text = "Gah—!! Get behind me, Felt!! She cut straight through my spare club!"),
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Defiant", text = "(Not again! I won't let Rom and Felt die in this cellar—even if fighting her solo is pure madness!)")
             ),
-            onFinishTriggerDeath = "Cut down by Elsa Granhiert while protecting Felt and Rom (Loop 2)"
+            choices = listOf(
+                DialogueChoice(
+                    id = "elsa_l2_defy",
+                    text = "[FATE DEFIER] Deflect her blade & fight solo! (EXTREME)",
+                    setWorldFlag = "loop2_elsa_defiance_started"
+                ),
+                DialogueChoice(
+                    id = "elsa_l2_sacrifice",
+                    text = "Shield Rom & Felt from the fatal slash...",
+                    triggerDeathReason = "Cut down by Elsa Granhiert while protecting Felt and Rom (Loop 2)"
+                )
+            )
         )
         "thugs_shout_reply" -> DialogueNode(
             id = "thugs_shout_reply",
@@ -1561,6 +1978,94 @@ object NarrativeDatabase {
             onFinishWorldFlag = "reinhard_recruited",
             onFinishMemoryFlag = "met_reinhard"
         )
+        "cellar_pw_1" -> DialogueNode(
+            id = "cellar_pw_1",
+            lines = listOf(
+                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Stern", text = "Part one of the Loot House password, boy: \"To the giant rats...?\"")
+            ),
+            choices = listOf(
+                DialogueChoice(
+                    id = "pw1_ok",
+                    text = if (loop >= 4) "\"Boric-acid dango? Wait—we give poison!\"" else "\"We give poison.\"",
+                    nextNodeId = "cellar_pw_2"
+                ),
+                DialogueChoice(
+                    id = "pw1_bad",
+                    text = "\"We toss them an abble?\"",
+                    nextNodeId = "cellar_pw_retry"
+                )
+            )
+        )
+        "cellar_pw_2" -> DialogueNode(
+            id = "cellar_pw_2",
+            lines = listOf(
+                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Impressed", text = if (loop >= 4) "Hmph, quit cracking jokes! Part two: \"To the great white whale...?\"" else "Correct. Part two: \"To the great white whale...?\"")
+            ),
+            choices = listOf(
+                DialogueChoice(
+                    id = "pw2_ok",
+                    text = if (loop >= 4) "\"Call Captain Ahab! Er—we lend a fishing hook!\"" else "\"We lend a fishing hook.\"",
+                    nextNodeId = "cellar_pw_3"
+                ),
+                DialogueChoice(
+                    id = "pw2_bad",
+                    text = "\"We wave from the docks!\"",
+                    nextNodeId = "cellar_pw_retry"
+                )
+            )
+        )
+        "cellar_pw_3" -> DialogueNode(
+            id = "cellar_pw_3",
+            lines = listOf(
+                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Grinning", text = "Sharp ears on you! Final line: \"To our most honorable great dragon...?\"")
+            ),
+            choices = listOf(
+                DialogueChoice(
+                    id = "pw3_ok",
+                    text = "\"We say, 'Burn in hell!'\"",
+                    nextNodeId = if (loop == 2) "cellar_pw_done_l2" else "cellar_pw_done_l4",
+                    setWorldFlag = if (loop == 2) "loop2_password_passed" else "loop4_password_passed",
+                    affinityDelta = 8
+                ),
+                DialogueChoice(
+                    id = "pw3_bad",
+                    text = "\"We bow politely and pay taxes!\"",
+                    nextNodeId = "cellar_pw_retry"
+                )
+            )
+        )
+        "cellar_pw_retry" -> DialogueNode(
+            id = "cellar_pw_retry",
+            lines = listOf(
+                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Amused", text = "Hah! Wrong answer, kid! Think of the slums creed: poison for rats, a fishing hook for the great white whale, and 'Burn in hell!' for the great dragon. Try again!")
+            ),
+            choices = listOf(
+                DialogueChoice(id = "pw_try_again", text = "Start password from Part 1", nextNodeId = "cellar_pw_1")
+            )
+        )
+        "cellar_pw_done_l2" -> DialogueNode(
+            id = "cellar_pw_done_l2",
+            lines = listOf(
+                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Hearty", text = "Bwahaha! Spot on! Pull up a stool, kid—let's hear what you're trading and sample those crunchy yellow bags you brought!")
+            ),
+            onFinishWorldFlag = "loop2_password_passed",
+            choices = listOf(
+                DialogueChoice(
+                    id = "pw_l2_start_bid",
+                    text = "Share corn soup chips & unveil Flip Phone metia!",
+                    setWorldFlag = "trigger_loop2_bidding_cutscene"
+                )
+            )
+        )
+        "cellar_pw_done_l4" -> DialogueNode(
+            id = "cellar_pw_done_l4",
+            lines = listOf(
+                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Hearty", text = "Hah—never met an outsider who knew the slums password AND turned it into a comedy bit! Take my sturdy spare oak club and stay sharp!"),
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Determined", text = "Thanks, Old Man! Hold tight—the silver-haired girl is arriving any second, and Elsa right behind her!")
+            ),
+            onFinishWorldFlag = "loop4_password_passed",
+            onFinishGiveItem = "wooden_club"
+        )
         "ram_banter_reply" -> DialogueNode(
             id = "ram_banter_reply",
             lines = listOf(
@@ -1570,14 +2075,106 @@ object NarrativeDatabase {
         else -> null
     }
 
+    /** Loop 3 Back Alley dilemma after the unopened corn soup chips realization (playable Fate-Defier!). */
+    fun buildLoop3AlleyAmbushDialogue(): DialogueNode = DialogueNode(
+        id = "loop3_alley_ambush_dilemma",
+        lines = listOf(
+            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Shocked", text = "(These corn soup chips are STILL factory sealed... Rom ate them all in Loop 2. Time REALLY rewinds whenever I die!!)"),
+            DialogueLine("Chin", NpcId.CHIN, emotion = "Panicked", text = "Quit muttering creepy stuff and hand over your coat! Wait—footsteps! Crap, the guards!"),
+            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Urgent", text = "(He swung a knife in panic right at my back! Wait... I heard them say 'the guards!' If I twist right now, can I actually dodge and fight all three?!)")
+        ),
+        choices = listOf(
+            DialogueChoice(
+                id = "l3_alley_defy",
+                text = "[FATE DEFIER] Dodge the knife & fight all three! (EXTREME)",
+                setWorldFlag = "loop3_alley_defiance"
+            ),
+            DialogueChoice(
+                id = "l3_alley_fall",
+                text = "Take the sudden blade in the back as guards approach...",
+                triggerDeathReason = "Stabbed in the back by Back Alley thugs after realizing the chips were unopened (Loop 3)"
+            )
+        )
+    )
+
     fun buildVictoryEpilogueNode(): DialogueNode = DialogueNode(
         id = "reinhard_victory_epilogue",
         lines = listOf(
-            DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Resolute", text = "That's enough, Bowel Hunter. Step away from them—Astrea Sword Technique!"),
-            DialogueLine("Elsa Granhiert", NpcId.ELSA, emotion = "Shocked", text = "Ghh—a Sword Saint?! How deliciously terrifying... Next time, I will carve your insides, boy."),
-            DialogueLine("Satella", NpcId.EMILIA, emotion = "Relieved", text = "Subaru!! Hold still—let me heal that cut! You saved Felt, Rom, and me... Thank you!"),
-            DialogueLine("Emilia", NpcId.EMILIA, emotion = "Warm", text = "I lied earlier when I called myself 'Satella'. My real name is Emilia. Just Emilia."),
-            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Triumphant", text = "Emilia...! We broke the death loop! Let's head east through the Forest Trail to Roswaal Manor!")
+            DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Calm", text = "Elsa Granhiert has retreated across the rooftops. You and Lady Satella survived—and Old Man Rom, though seriously wounded, is stable thanks to your water magic."),
+            DialogueLine("Felt", NpcId.FELT, emotion = "Relieved", text = "Tch... Fine, take your stupid shiny dragon badge back! After watching you jump in front of that maniac's blade, I don't even want it anymore!"),
+            DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Serious", text = "Wait... Hold still, young lady. That insignia is no ordinary personal trinket—it is bound to Lugunica's Royal Selection, marking candidates for the throne. Lady Emilia here is a candidate... and Felt, you may be connected to something far bigger than an ordinary theft."),
+            DialogueLine("Satella", NpcId.EMILIA, emotion = "Warm", text = "Subaru... My insignia is back, Rom is alive, and you fought so desperately for all of us. Thank you—truly. Do you want anything as a reward for helping me?"),
+            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Grinning", text = "*Snaps his fingers and winks!* \"I want to know your name.\""),
+            DialogueLine("Emilia", NpcId.EMILIA, emotion = "Smiling", text = "*Giggles incredulously, brushing back her silver hair.* \"My name is Emilia. Just Emilia.\""),
+            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Warm", text = "(All that hard work, all these deaths, and my reward was her name and a single smile? Talk about unequal compensation.)"),
+            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Shocked", text = "...Wait. Huh? Why did Rom's club just... and why is my shirt suddenly soaking warm and red—?!")
+        ),
+        onFinishMemoryFlag = "epilogue_completed",
+        onFinishWorldFlag = "elsa_defeated",
+        onFinishCompleteQuest = "main_vol1",
+        onFinishUnlockCharacter = PlayableCharacterId.EMILIA
+    )
+
+    // ── SECRET FATE-DEFIER EXCEPTION VICTORY DIALOGUES ──────────────────────────────
+
+    /** Loop 1 exception epilogue: Subaru shattered Nightmare Elsa in the darkened Loot Cellar! */
+    fun buildLoop1CellarMiracleDialogue(zeroDeaths: Boolean): DialogueNode {
+        val extraLine = if (zeroDeaths) {
+            DialogueLine(
+                "Subaru Natsuki",
+                isSubaruSpeaking = true,
+                emotion = "Triumphant",
+                text = "(★ ZERO DEATHS! Whatever nightmare flashed inside that convenience store never even got to happen! Obtained Unbroken Timeline Crown!)"
+            )
+        } else {
+            DialogueLine(
+                "Subaru Natsuki",
+                isSubaruSpeaking = true,
+                emotion = "Triumphant",
+                text = "Haa... haa... I actually beat her on Night One! Everybody's alive!"
+            )
+        }
+        return DialogueNode(
+            id = "secret_loop1_elsa_epilogue",
+            lines = listOf(
+                DialogueLine("Satella", NpcId.EMILIA, emotion = "Shocked", text = "Subaru!! You actually forced the Bowel Hunter to flee in the pitch dark?! Hold still—Puck and I are healing Old Man Rom right now!"),
+                DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Relieved", text = "Cough... Thought I was a goner for sure... You've got the heart of a dragon, kid. Keep that assassin's cloak and crimson kukri—you earned 'em!"),
+                DialogueLine("Felt", NpcId.FELT, emotion = "Speechless", text = "No way... A tracksuit outsider just sent the buyer flying out the window?! Here—take your shiny dragon badge back, miss!"),
+                DialogueLine("Emilia", NpcId.EMILIA, emotion = "Warm", text = "After you risked your life like that on the very first day we met, I can't keep lying. My name isn't 'Satella'—my true name is Emilia. Thank you, Subaru!"),
+                extraLine
+            ),
+            onFinishMemoryFlag = "epilogue_completed",
+            onFinishWorldFlag = "elsa_defeated",
+            onFinishCompleteQuest = "main_vol1",
+            onFinishUnlockCharacter = PlayableCharacterId.EMILIA
+        )
+    }
+
+    /** Loop 2 exception epilogue: Subaru defended Rom & Felt alone against Overdriven Elsa! */
+    fun buildLoop2AmbushSurvivalDialogue(): DialogueNode = DialogueNode(
+        id = "secret_loop2_elsa_epilogue",
+        lines = listOf(
+            DialogueLine("Old Man Rom", NpcId.ROM, emotion = "Hearty", text = "Bwahaha—cough! Not a single soul lost in my cellar tonight! Take my iron-studded War Club, boy—only someone crazy enough to solo Elsa deserves it!"),
+            DialogueLine("Felt", NpcId.FELT, emotion = "Warm", text = "Here's the shiny dragon badge AND my gale scarf, big bro! You really jumped in front of that blade to save two slum rats... I won't forget it!"),
+            DialogueLine("Satella", NpcId.EMILIA, emotion = "Shocked", text = "Wait—Subaru?! I followed Puck's frost trail and found the assassin already gone, Rom and Felt unharmed, and my insignia safe?!"),
+            DialogueLine("Emilia", NpcId.EMILIA, emotion = "Warm", text = "I was scared earlier and gave a cruel false name. My real name is Emilia. Please—come with me east to Roswaal Manor so I can repay you properly!"),
+            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Triumphant", text = "Emilia! Rom! Felt! Nobody died this time—we rewrote the ambush completely!")
+        ),
+        onFinishMemoryFlag = "epilogue_completed",
+        onFinishWorldFlag = "elsa_defeated",
+        onFinishCompleteQuest = "main_vol1",
+        onFinishUnlockCharacter = PlayableCharacterId.EMILIA
+    )
+
+    /** Loop 3+ exception epilogue: Subaru defeated Elsa to 0 HP without recruiting Reinhard! */
+    fun buildElsaSoloNoReinhardDialogue(loop: Int): DialogueNode = DialogueNode(
+        id = "secret_solo_elsa_epilogue",
+        lines = listOf(
+            DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Shocked", text = "I raced through the slums the moment I felt blades clashing... yet the Bowel Hunter has already fled?! You never even summoned me!"),
+            DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Noble", text = "Accept this Signet of the Defied Loop, Subaru. Besting an assassin of Elsa's caliber without a Sword Saint's aid is a genuine miracle."),
+            DialogueLine("Satella", NpcId.EMILIA, emotion = "Relieved", text = "Don't scare me like that again, Subaru! Still... you protected every single person in this room all by yourself."),
+            DialogueLine("Emilia", NpcId.EMILIA, emotion = "Warm", text = "Let me introduce myself properly this time. My real name is Emilia—not Satella. Thank you for fighting through Loop $loop for me."),
+            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Triumphant", text = "Emilia...! Even without the Sword Saint, I kept my promise! Next stop: Roswaal Manor!")
         ),
         onFinishMemoryFlag = "epilogue_completed",
         onFinishWorldFlag = "elsa_defeated",

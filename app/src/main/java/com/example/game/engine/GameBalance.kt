@@ -57,6 +57,10 @@ object GameBalance {
     const val GUARD_DAMAGE_TAKEN_MULT = 0.30f
     /** Stagger duration (seconds) after guard meter breaks. */
     const val GUARD_BREAK_STAGGER_SEC = 1.50f
+    /** Slight recovery cooldown (seconds) triggered after a successful regular guard block. */
+    const val GUARD_SUCCESS_COOLDOWN_SEC = 1.15f
+    /** Cooldown (seconds) between consuming healing, mana, or food potions. */
+    const val POTION_COOLDOWN_SEC = 8.50f
     /** Active parry window duration (seconds) on GUARD tap. */
     const val PARRY_WINDOW_SEC = 0.24f
     /** Enemy stagger duration (seconds) after a standard player parry. */
@@ -153,22 +157,34 @@ object GameBalance {
     const val ENEMY_PARRY_CHANCE_CAP = 0.42f
     /** Player stagger duration (seconds) when an enemy parries an attack. */
     const val ENEMY_PARRY_STAGGER_SEC = 0.60f
-    /** Elsa Granhiert canonical base HP (3-phase boss). */
-    const val ELSA_BASE_HP = 420
+    /** Elsa Granhiert canonical base HP (3-phase boss — high difficulty). */
+    const val ELSA_BASE_HP = 960
+    /** Elsa Granhiert canonical base attack power (Loop 4+). */
+    const val ELSA_BASE_ATK = 40
+    /** Elsa Granhiert canonical movement speed (Loop 4+). */
+    const val ELSA_BASE_SPEED = 112f
+    /** Elsa Granhiert magic-warding coat shield charges (Loop 4+). */
+    const val ELSA_BASE_SHIELD_CHARGES = 3
+    /** Wolgarm Alpha mini-boss HP (Forest Trail pack leader). */
+    const val WOLGARM_ALPHA_HP = 520
+    /** Wolgarm Alpha mini-boss attack power. */
+    const val WOLGARM_ALPHA_ATK = 34
+    /** Wolgarm Alpha mini-boss movement speed. */
+    const val WOLGARM_ALPHA_SPEED = 108f
     /** Elsa Phase 2 threshold ratio (66% HP). */
     const val ELSA_PHASE2_RATIO = 0.66f
     /** Elsa Phase 3 threshold ratio (33% HP). */
     const val ELSA_PHASE3_RATIO = 0.33f
     /** Seconds without taking damage before Elsa's accelerated regeneration kicks in. */
-    const val ELSA_REGEN_DELAY_SEC = 4.0f
+    const val ELSA_REGEN_DELAY_SEC = 3.2f
     /** Elsa HP regenerated per second when left unpressured. */
-    const val ELSA_REGEN_HP_PER_SEC = 3.0f
-    /** Elsa bloodlust speed boost per hit taken in Phase 3 (+8% each). */
-    const val ELSA_BLOODLUST_PER_WOUND = 0.08f
-    /** Elsa bloodlust speed cap (+40% max). */
-    const val ELSA_BLOODLUST_CAP = 0.40f
+    const val ELSA_REGEN_HP_PER_SEC = 5.5f
+    /** Elsa bloodlust speed boost per hit taken in Phase 3 (+9% each). */
+    const val ELSA_BLOODLUST_PER_WOUND = 0.09f
+    /** Elsa bloodlust speed cap (+54% max). */
+    const val ELSA_BLOODLUST_CAP = 0.54f
     /** Elsa phase-transition "winded" gold vulnerability window (seconds). */
-    const val ELSA_WINDED_WINDOW_SEC = 1.50f
+    const val ELSA_WINDED_WINDOW_SEC = 1.25f
 
     // ── OPENING ALLEY THUGS (LOOP 1 NEAR-UNBEATABLE CHALLENGE) ─────────────────────
     /** Loop 1 Ton HP — punishing endurance boss-tier brawler unless rescued by Satella. */
@@ -183,6 +199,35 @@ object GameBalance {
     const val SECRET_ALLEY_SOLO_COINS = 500
     /** Secret bonus Skill Points for solo-defeating all 3 opening thugs without Satella. */
     const val SECRET_ALLEY_SOLO_SP = 5
+
+    // ── FATE-DEFIER FATAL ENCOUNTERS (EXTREME SURVIVAL CHALLENGES) ─────────────────
+    /** Loop 1 Darkened Loot Cellar ambush — Nightmare Elsa stats (canonically unavoidable death). */
+    const val ELSA_LOOP1_NIGHTMARE_HP = 2650
+    const val ELSA_LOOP1_NIGHTMARE_ATK = 58
+    const val ELSA_LOOP1_NIGHTMARE_SPEED = 126f
+    const val ELSA_LOOP1_SHIELD_CHARGES = 5
+
+    /** Loop 2 Loot Cellar negotiation ambush — Overdriven Elsa stats. */
+    const val ELSA_LOOP2_AMBUSH_HP = 2050
+    const val ELSA_LOOP2_AMBUSH_ATK = 52
+    const val ELSA_LOOP2_AMBUSH_SPEED = 122f
+    const val ELSA_LOOP2_SHIELD_CHARGES = 4
+
+    /** Loop 3 Solo Elsa stats (fighting without Reinhard's rescue). */
+    const val ELSA_LOOP3_SOLO_HP = 1550
+    const val ELSA_LOOP3_SOLO_ATK = 48
+    const val ELSA_LOOP3_SOLO_SPEED = 118f
+    const val ELSA_LOOP3_SHIELD_CHARGES = 3
+
+    /** Secret reward payouts for defying mandatory-death scenarios. */
+    const val SECRET_LOOP1_ELSA_COINS = 900
+    const val SECRET_LOOP1_ELSA_SP = 8
+    const val SECRET_LOOP2_ELSA_COINS = 650
+    const val SECRET_LOOP2_ELSA_SP = 6
+    const val SECRET_SOLO_ELSA_COINS = 500
+    const val SECRET_SOLO_ELSA_SP = 6
+    const val SECRET_ZERO_DEATH_COINS = 1000
+    const val SECRET_ZERO_DEATH_SP = 5
 
     // ── EQUIPMENT & DROPS (Phase 3) ─────────────────────────────────────────────────
     /** Chance for alley thugs to drop an iron_pipe on Loop >= 2. */

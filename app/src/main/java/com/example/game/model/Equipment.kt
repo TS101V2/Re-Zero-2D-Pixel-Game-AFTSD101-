@@ -219,6 +219,78 @@ object EquipmentCatalog {
             iconKey = "lucky_dragon_coin",
             shopDiscountFlag = true,
             loreText = "Mint-stamped Volcanica medallion favored by shrewd merchants and duelists."
+        ),
+        // Secret Fate-Defier rewards for surviving canonically fatal story encounters
+        EquipmentDef(
+            id = "fatebreaker_cloak",
+            name = "Fatebreaker's Shadow Cloak",
+            slot = EquipSlot.ARMOR,
+            defBonus = 9,
+            mpBonus = 25,
+            priceCopper = 750,
+            iconKey = "fatebreaker_cloak",
+            staminaRegenBonus = true,
+            loreText = "SECRET REWARD: Tattered dark-violet mantle torn from Elsa in Loop 1's darkened cellar. Defies certain death."
+        ),
+        EquipmentDef(
+            id = "crimson_kukri_fang",
+            name = "Crimson Kukri Fang",
+            slot = EquipSlot.WEAPON,
+            atkBonus = 16,
+            critChancePct = 28,
+            priceCopper = 820,
+            iconKey = "crimson_kukri_fang",
+            weaponStyle = WeaponStyle.KUKRI,
+            loreText = "SECRET REWARD: Elsa's prized curved blade, shattered from her grasp on Night One before a single death."
+        ),
+        EquipmentDef(
+            id = "roms_giant_maul",
+            name = "Old Man Rom's War Club",
+            slot = EquipSlot.WEAPON,
+            atkBonus = 14,
+            critChancePct = 18,
+            priceCopper = 640,
+            iconKey = "roms_giant_maul",
+            weaponStyle = WeaponStyle.PIPE,
+            loreText = "SECRET REWARD: Iron-studded giant's club gifted by Old Man Rom for saving both him and Felt in Loop 2."
+        ),
+        EquipmentDef(
+            id = "felt_wind_scarf",
+            name = "Felt's Gale Scarf",
+            slot = EquipSlot.ACCESSORY,
+            atkBonus = 5,
+            defBonus = 4,
+            mpBonus = 20,
+            priceCopper = 580,
+            iconKey = "felt_wind_scarf",
+            staminaRegenBonus = true,
+            shopDiscountFlag = true,
+            loreText = "SECRET REWARD: Sun-gold scarf tossed to Subaru by a grateful Felt after surviving the cellar ambush together."
+        ),
+        EquipmentDef(
+            id = "witch_defier_signet",
+            name = "Signet of the Defied Loop",
+            slot = EquipSlot.ACCESSORY,
+            atkBonus = 6,
+            defBonus = 6,
+            mpBonus = 30,
+            priceCopper = 680,
+            iconKey = "witch_defier_signet",
+            staminaRegenBonus = true,
+            loreText = "SECRET REWARD: Amethyst ring bestowed in awe for driving off the Bowel Hunter without Reinhard's blade."
+        ),
+        EquipmentDef(
+            id = "zero_death_crown",
+            name = "Unbroken Timeline Crown",
+            slot = EquipSlot.ACCESSORY,
+            atkBonus = 8,
+            defBonus = 8,
+            mpBonus = 35,
+            priceCopper = 1200,
+            iconKey = "zero_death_crown",
+            staminaRegenBonus = true,
+            shopDiscountFlag = true,
+            loreText = "LEGENDARY MIRACLE: Earned by clearing all of Arc 1 with ZERO deaths. Return by Death never once awoke."
         )
     ).associateBy { it.id }
 

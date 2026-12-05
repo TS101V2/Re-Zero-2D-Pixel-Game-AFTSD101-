@@ -122,10 +122,10 @@ class EnemyAI(
         val rng = Random(enemy.aiSeed + (enemy.animTime * 1000).toInt())
         val uses = enemy.moveUsageMemory[moveId] ?: 0
         val baseParry = when (enemy.archetype) {
-            EnemyArchetype.ELSA_BOSS -> 0.14f
+            EnemyArchetype.ELSA_BOSS -> 0.19f
             EnemyArchetype.ALLEY_THUG -> 0.06f
             EnemyArchetype.SLUM_BRUTE -> 0.04f
-            EnemyArchetype.WOLGARM_ALPHA -> 0.05f
+            EnemyArchetype.WOLGARM_ALPHA -> 0.09f
             EnemyArchetype.WOLGARM_PUP -> 0.0f
         }
         val adaptBonus = if (uses >= GameBalance.MEMORY_ADAPT_THRESHOLD) GameBalance.MEMORY_ADAPT_PARRY_BONUS else 0f
@@ -137,7 +137,7 @@ class EnemyAI(
         val guardChance = when (enemy.archetype) {
             EnemyArchetype.SLUM_BRUTE -> 0.24f
             EnemyArchetype.ALLEY_THUG -> 0.12f
-            EnemyArchetype.ELSA_BOSS -> 0.10f
+            EnemyArchetype.ELSA_BOSS -> 0.14f
             else -> 0.0f
         }
         if (!isGuardBreak && guardChance > 0f && rng.nextFloat() < guardChance) {
@@ -603,37 +603,37 @@ class EnemyAI(
         // Ranged & gap-closing moves
         if (dist > 56f) {
             return when {
-                elsa.phase >= 2 && r < 0.48f ->
-                    EnemyMoveSpec("elsa_dash_cross", "Dash-Cross Slash", AttackClass.NORMAL, 0.44f, 220f, 1.35f, parryable = true, isDashSlash = true, cooldownAfter = 1.25f)
-                elsa.phase >= 2 && r < 0.80f ->
-                    EnemyMoveSpec("elsa_kukri_fan", "Kukri Fan Throw", AttackClass.NORMAL, 0.48f, 220f, 0.78f, isProjectile = true, projectileCount = 3, cooldownAfter = 1.20f)
-                r < 0.55f ->
-                    EnemyMoveSpec("elsa_kukri_throw", "Backstep Kukri Throw", AttackClass.NORMAL, 0.46f, 200f, 0.88f, isProjectile = true, projectileCount = 1, cooldownAfter = 1.15f)
+                elsa.phase >= 2 && r < 0.52f ->
+                    EnemyMoveSpec("elsa_dash_cross", "Dash-Cross Slash", AttackClass.NORMAL, 0.41f, 225f, 1.42f, parryable = true, isDashSlash = true, cooldownAfter = 0.98f)
+                elsa.phase >= 2 && r < 0.84f ->
+                    EnemyMoveSpec("elsa_kukri_fan", "Kukri Fan Throw", AttackClass.NORMAL, 0.45f, 225f, 0.86f, isProjectile = true, projectileCount = 3, cooldownAfter = 0.96f)
+                r < 0.62f ->
+                    EnemyMoveSpec("elsa_kukri_throw", "Backstep Kukri Throw", AttackClass.NORMAL, 0.44f, 210f, 0.94f, isProjectile = true, projectileCount = 1, cooldownAfter = 0.94f)
                 else -> null
             }
         }
         // Close-quarters canon moves
-        if (r < 0.14f) {
+        if (r < 0.12f) {
             elsa.intent = EnemyIntent.BACKDASH
-            elsa.stateTimer = 0.24f
+            elsa.stateTimer = 0.22f
             return null
         }
         return when (elsa.phase) {
             1 -> when {
-                r < 0.62f -> EnemyMoveSpec("elsa_kukri_cross", "Kukri Cross", AttackClass.NORMAL, 0.46f, 52f, 0.95f, chainCount = 2, cooldownAfter = 1.05f)
-                else -> EnemyMoveSpec("elsa_low_sweep", "Low Sweep", AttackClass.GUARD_BREAK, GameBalance.TELEGRAPH_MIN_GUARD_BREAK_SEC, 54f, 1.15f, cooldownAfter = 1.15f)
+                r < 0.60f -> EnemyMoveSpec("elsa_kukri_cross", "Kukri Cross", AttackClass.NORMAL, 0.43f, 54f, 1.02f, chainCount = 2, cooldownAfter = 0.88f)
+                else -> EnemyMoveSpec("elsa_low_sweep", "Low Sweep", AttackClass.GUARD_BREAK, GameBalance.TELEGRAPH_MIN_GUARD_BREAK_SEC, 56f, 1.24f, cooldownAfter = 0.96f)
             }
             2 -> when {
-                r < 0.28f -> EnemyMoveSpec("elsa_grab", "Bowel Hunter Grab", AttackClass.GRAB, GameBalance.TELEGRAPH_MIN_GRAB_SEC, 56f, 1.50f, parryable = false, appliesBleed = true, cooldownAfter = 1.45f)
-                r < 0.54f -> EnemyMoveSpec("elsa_dash_cross", "Dash-Cross Slash", AttackClass.NORMAL, 0.42f, 160f, 1.35f, parryable = true, isDashSlash = true, cooldownAfter = 1.15f)
-                r < 0.78f -> EnemyMoveSpec("elsa_feint_slash", "Feint Slash", AttackClass.NORMAL, 0.56f, 56f, 1.22f, isFeint = true, cooldownAfter = 1.05f)
-                else -> EnemyMoveSpec("elsa_kukri_cross", "Kukri Cross", AttackClass.NORMAL, 0.42f, 54f, 1.0f, chainCount = 2, cooldownAfter = 0.95f)
+                r < 0.28f -> EnemyMoveSpec("elsa_grab", "Bowel Hunter Grab", AttackClass.GRAB, GameBalance.TELEGRAPH_MIN_GRAB_SEC, 58f, 1.58f, parryable = false, appliesBleed = true, cooldownAfter = 1.20f)
+                r < 0.54f -> EnemyMoveSpec("elsa_dash_cross", "Dash-Cross Slash", AttackClass.NORMAL, 0.40f, 168f, 1.42f, parryable = true, isDashSlash = true, cooldownAfter = 0.94f)
+                r < 0.78f -> EnemyMoveSpec("elsa_feint_slash", "Feint Slash", AttackClass.NORMAL, 0.52f, 58f, 1.30f, isFeint = true, cooldownAfter = 0.88f)
+                else -> EnemyMoveSpec("elsa_kukri_cross", "Kukri Cross", AttackClass.NORMAL, 0.40f, 56f, 1.08f, chainCount = 2, cooldownAfter = 0.80f)
             }
             else -> when {
-                r < 0.26f -> EnemyMoveSpec("elsa_spin_crescendo", "Spinning Crescendo", AttackClass.GUARD_BREAK, 0.58f, 68f, 0.95f, isSpinMulti = true, chainCount = 2, cooldownAfter = 1.30f)
-                r < 0.50f -> EnemyMoveSpec("elsa_dash_cross", "Afterimage Dash-Cross", AttackClass.NORMAL, 0.40f, 190f, 1.40f, parryable = true, isDashSlash = true, cooldownAfter = 0.95f)
-                r < 0.72f -> EnemyMoveSpec("elsa_grab", "Bowel Hunter Grab", AttackClass.GRAB, GameBalance.TELEGRAPH_MIN_GRAB_SEC, 56f, 1.55f, parryable = false, appliesBleed = true, cooldownAfter = 1.4f)
-                else -> EnemyMoveSpec("elsa_frenzy", "Frenzied Dance", AttackClass.NORMAL, GameBalance.TELEGRAPH_MIN_NORMAL_SEC, 54f, 0.85f, chainCount = 3, cooldownAfter = 0.95f)
+                r < 0.28f -> EnemyMoveSpec("elsa_spin_crescendo", "Spinning Crescendo", AttackClass.GUARD_BREAK, 0.55f, 70f, 1.04f, isSpinMulti = true, chainCount = 2, cooldownAfter = 1.02f)
+                r < 0.54f -> EnemyMoveSpec("elsa_dash_cross", "Afterimage Dash-Cross", AttackClass.NORMAL, 0.38f, 198f, 1.48f, parryable = true, isDashSlash = true, cooldownAfter = 0.78f)
+                r < 0.74f -> EnemyMoveSpec("elsa_grab", "Bowel Hunter Grab", AttackClass.GRAB, GameBalance.TELEGRAPH_MIN_GRAB_SEC, 58f, 1.62f, parryable = false, appliesBleed = true, cooldownAfter = 1.15f)
+                else -> EnemyMoveSpec("elsa_frenzy", "Frenzied Dance", AttackClass.NORMAL, GameBalance.TELEGRAPH_MIN_NORMAL_SEC, 56f, 0.92f, chainCount = 3, cooldownAfter = 0.78f)
             }
         }
     }

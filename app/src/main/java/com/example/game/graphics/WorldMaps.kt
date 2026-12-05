@@ -747,30 +747,90 @@ object WorldMaps {
                 archetype = EnemyArchetype.WOLGARM_ALPHA,
                 mapId = MapId.FOREST_PATH,
                 x = 576f, y = 400f, homeX = 576f, homeY = 400f,
-                hp = sHp(165), maxHp = sHp(165), attackDamage = sDmg(22), speed = 96f,
-                aggroRange = 230f,
-                attackRange = 46f,
+                hp = GameBalance.WOLGARM_ALPHA_HP, maxHp = GameBalance.WOLGARM_ALPHA_HP,
+                attackDamage = GameBalance.WOLGARM_ALPHA_ATK, speed = GameBalance.WOLGARM_ALPHA_SPEED,
+                aggroRange = 250f,
+                attackRange = 48f,
                 tintHex = 0xFFFFB0B8L
             )
         )
 
         if ("epilogue_completed" !in permanentFlags && loop >= 2) {
+            val (elsaName, elsaHp, elsaAtk, elsaSpd, elsaShields, startsHostile) = when (loop) {
+                2 -> ElsaSpec(
+                    name = "Elsa Granhiert — The Bloodied Buyer ★",
+                    hp = GameBalance.ELSA_LOOP2_AMBUSH_HP,
+                    atk = GameBalance.ELSA_LOOP2_AMBUSH_ATK,
+                    spd = GameBalance.ELSA_LOOP2_AMBUSH_SPEED,
+                    shields = GameBalance.ELSA_LOOP2_SHIELD_CHARGES,
+                    startsHostile = false
+                )
+                3 -> ElsaSpec(
+                    name = "Elsa Granhiert — Relentless Hunter ★",
+                    hp = GameBalance.ELSA_LOOP3_SOLO_HP,
+                    atk = GameBalance.ELSA_LOOP3_SOLO_ATK,
+                    spd = GameBalance.ELSA_LOOP3_SOLO_SPEED,
+                    shields = GameBalance.ELSA_LOOP3_SHIELD_CHARGES,
+                    startsHostile = true
+                )
+                else -> ElsaSpec(
+                    name = "Elsa Granhiert — The Bowel Hunter",
+                    hp = GameBalance.ELSA_BASE_HP,
+                    atk = GameBalance.ELSA_BASE_ATK,
+                    spd = GameBalance.ELSA_BASE_SPEED,
+                    shields = GameBalance.ELSA_BASE_SHIELD_CHARGES,
+                    startsHostile = true
+                )
+            }
             list.add(
                 EnemyRuntime(
                     id = "elsa_boss",
-                    name = "Elsa Granhiert — The Bowel Hunter",
+                    name = elsaName,
                     archetype = EnemyArchetype.ELSA_BOSS,
                     mapId = MapId.LOOT_CELLAR,
-                    x = 320f, y = 280f, homeX = 320f, homeY = 280f,
-                    hp = GameBalance.ELSA_BASE_HP, maxHp = GameBalance.ELSA_BASE_HP,
-                    attackDamage = if (loop < 4) 44 else 28,
-                    speed = if (loop < 4) 110f else 98f,
+                    x = 320f, y = 264f, homeX = 320f, homeY = 264f,
+                    hp = elsaHp, maxHp = elsaHp,
+                    attackDamage = elsaAtk,
+                    speed = elsaSpd,
                     aggroRange = 360f,
                     attackRange = 50f,
-                    magicShieldCharges = 2
+                    magicShieldCharges = elsaShields,
+                    isHostile = startsHostile
                 )
             )
         }
         return list
     }
+
+    private data class ElsaSpec(
+        val name: String,
+        val hp: Int,
+        val atk: Int,
+        val spd: Float,
+        val shields: Int,
+        val startsHostile: Boolean
+    )
+
+    /**
+     * Spawns Nightmare-tier Elsa inside the darkened Loot Cellar when the player defies
+     * the canon Loop 1 ambush death instead of freezing.
+     */
+    fun createLoop1NightmareElsa(): EnemyRuntime = EnemyRuntime(
+        id = "elsa_boss",
+        name = "Elsa Granhiert — Shadow in the Dark ★",
+        archetype = EnemyArchetype.ELSA_BOSS,
+        mapId = MapId.LOOT_CELLAR,
+        x = 320f,
+        y = 248f,
+        homeX = 320f,
+        homeY = 248f,
+        hp = GameBalance.ELSA_LOOP1_NIGHTMARE_HP,
+        maxHp = GameBalance.ELSA_LOOP1_NIGHTMARE_HP,
+        attackDamage = GameBalance.ELSA_LOOP1_NIGHTMARE_ATK,
+        speed = GameBalance.ELSA_LOOP1_NIGHTMARE_SPEED,
+        aggroRange = 420f,
+        attackRange = 54f,
+        magicShieldCharges = GameBalance.ELSA_LOOP1_SHIELD_CHARGES,
+        isHostile = true
+    )
 }
