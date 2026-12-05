@@ -106,6 +106,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     val props: CopyOnWriteArrayList<WorldProp> = CopyOnWriteArrayList()
     val effects: CopyOnWriteArrayList<CombatEffect> = CopyOnWriteArrayList()
     val weatherParticles: CopyOnWriteArrayList<WeatherParticle> = CopyOnWriteArrayList()
+    val cityLifeController = CityLifeController()
 
     var screenShakeTimer: Float = 0f
     var screenShakeMag: Float = 0f
@@ -678,6 +679,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         relationships = NarrativeDatabase.initialRelationships(memory).toMutableMap()
         props.clear()
         props.addAll(WorldMaps.initialProps())
+        cityLifeController.reset(gameHour)
         npcs.clear()
         npcs.addAll(WorldMaps.initialNpcs(loop, memory.permanentFlags).onEach {
             it.patrolPauseTimer = Random.nextFloat() * 3.0f + 1.2f
@@ -776,16 +778,37 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
         if (screenShakeTimer > 0f) screenShakeTimer = (screenShakeTimer - dt).coerceAtLeast(0f)
 
-        // Advance clock slowly (1 game hour per ~50 real seconds)
+        // Advance clock smoothly (~11.8 real seconds per game hour -> ~4.7 min full 24h day-night cycle)
         val prevPhase = TimePhase.fromHour(gameHour)
-        gameHour = (gameHour + dt * 0.02f) % 24f
+        gameHour = (gameHour + dt * 0.085f) % 24f
         val newPhase = TimePhase.fromHour(gameHour)
         if (prevPhase != newPhase) {
             applyNpcSchedules(newPhase)
-            if (newPhase == TimePhase.DUSK && weather == WeatherType.CLEAR && currentMapId != MapId.ROSWALL_COURTYARD) {
-                weather = WeatherType.LIGHT_RAIN
-            } else if (currentMapId == MapId.ROSWALL_COURTYARD && newPhase == TimePhase.NIGHT) {
-                weather = WeatherType.MANA_SNOW
+            when (newPhase) {
+                TimePhase.MORNING -> {
+                    if (weather == WeatherType.LIGHT_RAIN || weather == WeatherType.MANA_SNOW) {
+                        weather = WeatherType.CLEAR
+                    }
+                    if (currentMapId == MapId.ROYAL_PLAZA) {
+                        showToast("Dawn breaks over Lugunica — townsfolk and trade carriages are out!")
+                    }
+                }
+                TimePhase.DUSK -> {
+                    if (weather == WeatherType.CLEAR && currentMapId != MapId.ROSWALL_COURTYARD && Random.nextFloat() < 0.45f) {
+                        weather = WeatherType.LIGHT_RAIN
+                    }
+                    if (currentMapId == MapId.ROYAL_PLAZA) {
+                        showToast("Sunset glows over the capital — citizens are heading home.")
+                    }
+                }
+                TimePhase.NIGHT -> {
+                    if (currentMapId == MapId.ROSWALL_COURTYARD) {
+                        weather = WeatherType.MANA_SNOW
+                    } else if (currentMapId == MapId.ROYAL_PLAZA) {
+                        showToast("Night falls over Lugunica. Most citizens have turned in for the night.")
+                    }
+                }
+                else -> Unit
             }
         }
 
@@ -896,6 +919,61 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
         val loop1Step = if (isLoop1StoryMode()) NarrativeDatabase.currentLoop1StoryStep(worldFlags) else 99
         val emiliaFollowing = isLoop1StoryMode() && loop1Step in 10..13 && currentMapId != MapId.LOOT_CELLAR
+
+        // Living Royal Capital simulation: strolling humans/dwarves/elves/lizardmen, trading carriages, pickpocket kids
+        if (currentMapId == MapId.ROYAL_PLAZA) {
+            val nearbyHostile = enemies.any {
+                it.mapId == currentMapId && !it.defeated && hypot(it.x - player.x, it.y - player.y) < 180f
+            }
+            val allowTheft = !(isLoop1StoryMode() && loop1Step < 5) && !nearbyHostile
+            cityLifeController.step(
+                dt = dt,
+                currentMapId = currentMapId,
+                map = map,
+                gameHour = gameHour,
+                playerX = player.x,
+                playerY = player.y,
+                playerCoins = copperCoins,
+                allowTheft = allowTheft,
+                onPickpocketSteal = { kid, amount ->
+                    copperCoins = (copperCoins - amount).coerceAtLeast(0)
+                    audio.playSfx("enemy_hurt")
+                    vibrateMs(GameBalance.HAPTIC_TAP_MS)
+                    effects.add(
+                        CombatEffect(
+                            id = System.nanoTime(),
+                            kind = "text",
+                            x = player.x,
+                            y = player.y - 34f,
+                            vy = -30f,
+                            label = "-${amount}c! PICKPOCKET!",
+                            colorHex = 0xFFFF5252,
+                            life = 1.45f,
+                            maxLife = 1.45f
+                        )
+                    )
+                    showToast("${kid.name} swiped ${amount}c! Chase & tap TALK (or run them down) to recover it!")
+                },
+                onPickpocketEscaped = { kid, lost ->
+                    showToast("${kid.name} slipped into the crowd with ${lost}c!")
+                },
+                onCarriageArrived = { w ->
+                    if (hypot(w.x - player.x, w.y - player.y) <= 420f) {
+                        showToast("${w.name} halted on the Grand Boulevard to trade!")
+                    }
+                }
+            )
+            // Bump-catch if Subaru sprints right onto a fleeing pickpocket kid (after 1.1s grace window)
+            val bumpKid = cityLifeController.pickpockets.firstOrNull {
+                !it.isHiddenAtNight && it.state == ThiefState.FLEEING && it.stateTimer < 22.9f &&
+                    hypot(it.x - player.x, it.y - player.y) <= 24f
+            }
+            if (bumpKid != null) {
+                cityLifeController.tryCatchFleeingKid(player.x, player.y, radius = 32f)?.let { (k, refund, bonus) ->
+                    handlePickpocketCaught(k, refund, bonus)
+                }
+            }
+        }
 
         // Update NPCs with calm upright strolls and natural idle pauses (plus Emilia/Puck companion follow!)
         for (npc in npcs) {
@@ -1084,6 +1162,20 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
         if ("COMBAT" !in memory.unlockedMechanics && input != PlayerCombatInput.GUARD_HOLD_RELEASE) return
 
+        if (currentMapId == MapId.ROYAL_PLAZA && input in setOf(
+                PlayerCombatInput.PUNCH_TAP,
+                PlayerCombatInput.PUNCH_CHARGED,
+                PlayerCombatInput.KICK,
+                PlayerCombatInput.PUSH
+            )
+        ) {
+            cityLifeController.tryCatchFleeingKid(player.x, player.y, radius = 64f)?.let { (k, refund, bonus) ->
+                handlePickpocketCaught(k, refund, bonus)
+                syncHud()
+                return
+            }
+        }
+
         when (input) {
             PlayerCombatInput.MAGIC -> {
                 triggerPlayerSpecial()
@@ -1094,6 +1186,28 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
         syncHud()
+    }
+
+    private fun handlePickpocketCaught(kid: PickpocketKid, refund: Int, bonus: Int) {
+        val total = refund + bonus
+        copperCoins += total
+        audio.playSfx("coin")
+        vibrateMs(GameBalance.HAPTIC_TAP_MS)
+        effects.add(
+            CombatEffect(
+                id = System.nanoTime(),
+                kind = "text",
+                x = kid.x,
+                y = kid.y - 30f,
+                vy = -28f,
+                label = "+${total}c RECOVERED!",
+                colorHex = 0xFFFFD84D,
+                life = 1.35f,
+                maxLife = 1.35f
+            )
+        )
+        val bonusText = if (bonus > 0) " (+${bonus}c dropped bonus!)" else ""
+        showToast("Caught ${kid.name}! Recovered ${refund}c$bonusText")
     }
 
     fun triggerPlayerAttack() = handleCombatInput(PlayerCombatInput.PUNCH_TAP)
@@ -1188,6 +1302,15 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
         if (ui.openMenuTab != null) return
 
+        // Priority 1: Catch a fleeing street-urchin pickpocket kid to recover stolen coins!
+        if (currentMapId == MapId.ROYAL_PLAZA) {
+            cityLifeController.tryCatchFleeingKid(player.x, player.y)?.let { (k, refund, bonus) ->
+                handlePickpocketCaught(k, refund, bonus)
+                syncHud()
+                return
+            }
+        }
+
         val nearNpc = npcs.filter { it.mapId == currentMapId && !isNpcHiddenByStory(it.id) }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
         if (nearNpc != null && hypot(nearNpc.x - player.x, nearNpc.y - player.y) <= 52f) {
@@ -1222,10 +1345,31 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // Halted Ground-Dragon trading carriage along the Grand Boulevard
+        if (currentMapId == MapId.ROYAL_PLAZA) {
+            val nearCarriage = cityLifeController.nearestTradingCarriage(player.x, player.y)
+            if (nearCarriage != null) {
+                unlockMechanics(setOf("MENU"))
+                nearCarriage.tradeTimer = nearCarriage.tradeTimer.coerceAtLeast(18f)
+                openShop(nearCarriage.shopId)
+                return
+            }
+        }
+
         val nearProp = props.filter { it.mapId == currentMapId && isInteractiveProp(it.type) }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
         if (nearProp != null && hypot(nearProp.x - player.x, nearProp.y - player.y) <= 58f) {
             handlePropInteraction(nearProp)
+            return
+        }
+
+        // Ambient living city citizens (Humans, Dwarves, Elves, Lizardmen)
+        if (currentMapId == MapId.ROYAL_PLAZA) {
+            val nearCit = cityLifeController.nearestOutdoorCitizen(player.x, player.y)
+            if (nearCit != null) {
+                val node = cityLifeController.buildCitizenDialogue(nearCit, TimePhase.fromHour(gameHour))
+                openDialogue(node)
+            }
         }
     }
 
@@ -1788,7 +1932,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         "kadomon_stand" -> NpcId.KADOMON
         "rom_fence" -> NpcId.ROM
         "bazaar_apothecary", "plaza_armory", "plaza_bakery", "plaza_curio", "plaza_tea",
-        "plaza_caravan", "plaza_tailor", "plaza_florist", "plaza_provisions" -> NpcId.MERCHANT
+        "plaza_caravan", "plaza_tailor", "plaza_florist", "plaza_provisions",
+        "carriage_trader" -> NpcId.MERCHANT
         else -> null
     }
 
@@ -1993,6 +2138,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         npcs.addAll(WorldMaps.initialNpcs(memory.loopCount, memory.permanentFlags).onEach {
             it.patrolPauseTimer = Random.nextFloat() * 2.6f + 1.0f
         })
+        cityLifeController.reset(gameHour)
         enemies.clear()
         enemies.addAll(WorldMaps.initialEnemies(memory.loopCount, memory.permanentFlags).map { e ->
             if (e.id in p.world.defeatedEnemyIds) e.copy(defeated = true, hp = 0) else e
@@ -2174,10 +2320,22 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     }
 
     private fun computeInteractionPrompt(): String? {
+        if (currentMapId == MapId.ROYAL_PLAZA) {
+            val fleeKid = cityLifeController.nearestFleeingKid(player.x, player.y)
+            if (fleeKid != null) {
+                return "Catch ${fleeKid.name}! (+${fleeKid.stolenCoins}c)"
+            }
+        }
         val nearNpc = npcs.filter { it.mapId == currentMapId && !isNpcHiddenByStory(it.id) }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
         if (nearNpc != null && hypot(nearNpc.x - player.x, nearNpc.y - player.y) <= 58f) {
             return "Talk: ${nearNpc.id.effectiveDisplayName(isEmiliaNameKnown())}"
+        }
+        if (currentMapId == MapId.ROYAL_PLAZA) {
+            val nearCarriage = cityLifeController.nearestTradingCarriage(player.x, player.y)
+            if (nearCarriage != null) {
+                return "Trade: ${nearCarriage.name}"
+            }
         }
         val nearProp = props.filter { it.mapId == currentMapId && isInteractiveProp(it.type) }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
@@ -2191,6 +2349,12 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 PropType.STALL_CARAVAN_WAGON, PropType.STALL_CANVAS_BOOTH,
                 PropType.STALL_ARMORY_TENT, PropType.STALL_FLORIST_CANOPY -> "Browse ${nearProp.label}"
                 else -> null
+            }
+        }
+        if (currentMapId == MapId.ROYAL_PLAZA) {
+            val nearCit = cityLifeController.nearestOutdoorCitizen(player.x, player.y)
+            if (nearCit != null) {
+                return "Talk: ${nearCit.name} (${nearCit.species.label})"
             }
         }
         return null

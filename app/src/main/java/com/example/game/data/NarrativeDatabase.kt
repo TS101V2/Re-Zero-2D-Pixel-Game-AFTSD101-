@@ -670,6 +670,23 @@ object NarrativeDatabase {
                 add(allItems.getValue("dragon_sword_replica"))
             }
         }
+        "carriage_trader" -> buildList {
+            add(allItems.getValue("stamina_tonic"))
+            add(allItems.getValue("royal_milk_tea"))
+            add(allItems.getValue("lucky_dragon_coin"))
+            add(allItems.getValue("mana_crystal"))
+            add(allItems.getValue("meat_skewer"))
+            if (timePhase == TimePhase.AFTERNOON || timePhase == TimePhase.DUSK) {
+                add(allItems.getValue("steel_baton"))
+                add(allItems.getValue("lugunica_rose_brooch"))
+            } else {
+                add(allItems.getValue("butter_brioche"))
+                add(allItems.getValue("appa_charm"))
+            }
+            if (loop >= 2 || "epilogue_completed" in permanentFlags) {
+                add(allItems.getValue("knight_buckler_coat"))
+            }
+        }
         else -> listOf(allItems.getValue("abble_fruit"))
     }
 
@@ -688,6 +705,7 @@ object NarrativeDatabase {
         "plaza_tailor" -> "ROYAL TAILOR & CLOTHIER"
         "plaza_florist" -> "CYPRESS GARDEN FLORIST"
         "plaza_provisions" -> "CANAL WHARF PROVISIONS"
+        "carriage_trader" -> "GROUND-DRAGON TRADE CARRIAGE"
         "rom_fence" -> "ROM'S LOOT CELLAR FENCE (+5% SELL)"
         else -> "LUGUNICA MERCHANT"
     }

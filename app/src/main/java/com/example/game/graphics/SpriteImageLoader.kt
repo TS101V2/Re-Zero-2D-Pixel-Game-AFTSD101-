@@ -259,7 +259,22 @@ object SpriteImageLoader {
         "THUG" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.LEFT, charH, defaultFacesRight = true, aggressiveInteriorClear = true),
         "SLUM_BRUTE" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.LEFT, charH + 16, defaultFacesRight = true, aggressiveInteriorClear = true),
         "WOLGARM_PUP" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.RIGHT, (charH * 0.86f).toInt(), defaultFacesRight = false, aggressiveInteriorClear = true),
-        "WOLGARM_ALPHA" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.RIGHT, (charH * 1.12f).toInt(), defaultFacesRight = false, aggressiveInteriorClear = true)
+        "WOLGARM_ALPHA" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.RIGHT, (charH * 1.12f).toInt(), defaultFacesRight = false, aggressiveInteriorClear = true),
+        // Living Royal Capital citizen species & kid pickpocket thief (all generated HD pixel-art sprites)
+        "CITIZEN_HUMAN_M" to SpriteAssetSpec(R.drawable.npc_human_dwarf_1796475681923, SheetHalf.LEFT, charH, defaultFacesRight = true),
+        "CITIZEN_DWARF" to SpriteAssetSpec(R.drawable.npc_human_dwarf_1796475681923, SheetHalf.RIGHT, (charH * 0.88f).toInt(), defaultFacesRight = true, aggressiveInteriorClear = true),
+        "CITIZEN_ELF" to SpriteAssetSpec(R.drawable.npc_elf_lizard_1796475683612, SheetHalf.LEFT, charH + 3, defaultFacesRight = true),
+        "CITIZEN_LIZARDMAN" to SpriteAssetSpec(R.drawable.npc_elf_lizard_1796475683612, SheetHalf.RIGHT, charH + 8, defaultFacesRight = true, aggressiveInteriorClear = true),
+        "KID_THIEF" to SpriteAssetSpec(R.drawable.npc_thief_woman_1796475684814, SheetHalf.LEFT, (charH * 0.74f).toInt(), defaultFacesRight = true, aggressiveInteriorClear = true),
+        "CITIZEN_HUMAN_F" to SpriteAssetSpec(R.drawable.npc_thief_woman_1796475684814, SheetHalf.RIGHT, charH - 2, defaultFacesRight = true, aggressiveInteriorClear = false)
+    )
+
+    private val dragonCarriageSpec = SpriteAssetSpec(
+        R.drawable.dragon_trade_carriage_1796475685898,
+        SheetHalf.FULL,
+        204,
+        defaultFacesRight = true,
+        aggressiveInteriorClear = true
     )
 
     fun hasImageProp(type: PropType): Boolean = type in propBaseSpecs
@@ -273,6 +288,8 @@ object SpriteImageLoader {
     fun hasDedicatedWalkStrip(roleKey: String): Boolean = roleKey in walkStrip6Specs
 
     fun hasPropAngleVariant(type: PropType, angle: PropAngle): Boolean = (type to angle) in propAngleSpecs
+
+    fun getCarriageImage(): LoadedSprite? = getOrLoad("PROP_DRAGON_CARRIAGE", dragonCarriageSpec)
 
     fun getPropImage(type: PropType, angle: PropAngle = PropAngle.ISO_SW, variant: Int = 0): LoadedSprite? {
         if (type == PropType.TREE_LUSH && (variant and 1) == 1) {

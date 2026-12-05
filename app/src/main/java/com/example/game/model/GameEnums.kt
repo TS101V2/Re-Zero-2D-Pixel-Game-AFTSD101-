@@ -108,9 +108,9 @@ enum class TimePhase(val label: String, val startHour: Float) {
         fun fromHour(hour: Float): TimePhase {
             val h = ((hour % 24f) + 24f) % 24f
             return when {
-                h in 6f..11.99f -> MORNING
-                h in 12f..16.99f -> AFTERNOON
-                h in 17f..19.99f -> DUSK
+                h >= 6f && h < 12f -> MORNING
+                h >= 12f && h < 17f -> AFTERNOON
+                h >= 17f && h < 20f -> DUSK
                 else -> NIGHT
             }
         }

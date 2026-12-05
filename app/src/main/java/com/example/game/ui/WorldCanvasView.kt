@@ -38,6 +38,7 @@ import com.example.game.model.CombatActionState
 import com.example.game.model.Direction8
 import com.example.game.model.EnemyArchetype
 import com.example.game.model.EnemyRuntime
+import com.example.game.model.MapId
 import com.example.game.model.NpcId
 import com.example.game.model.PlayableCharacterId
 import com.example.game.model.PropType
@@ -409,8 +410,223 @@ fun WorldCanvasView(
                 }
 
                 val p = engine.player
+                // Living Royal Capital entities: diverse citizens, ground-dragon trading carriages, kid pickpockets
+                if (engine.currentMapId == MapId.ROYAL_PLAZA) {
+                    val cullLeft = camX - 180f
+                    val cullRight = camX + viewW / zoom + 180f
+                    val cullTop = camY - 140f
+                    val cullBottom = camY + viewH / zoom + 140f
+
+                    for (cit in engine.cityLifeController.citizens) {
+                        if (cit.isIndoors) continue
+                        if (cit.x !in cullLeft..cullRight || cit.y !in cullTop..cullBottom) continue
+                        renderList.add(RenderEntry(cit.y) {
+                            val frames = PixelArtSprites.getCitizenAnimFrames(cit.species.spriteRoleKey)
+                            val walkIdx = (cit.animTime * 5.2f).toInt()
+                            val cState = if (cit.isMoving) AnimState.WALK else AnimState.IDLE
+                            val spriteImg = frames?.let {
+                                if (cit.isMoving && it.walkFrames.isNotEmpty()) {
+                                    it.walkFrames[walkIdx % it.walkFrames.size]
+                                } else it.idle
+                            }
+                            drawCharacterSprite(
+                                x = cit.x,
+                                y = cit.y,
+                                facing = cit.facing,
+                                animState = cState,
+                                animTime = cit.animTime,
+                                attackProgress = 0f,
+                                isHurt = false,
+                                isBlocking = false,
+                                spriteImg = spriteImg,
+                                hasMultiFrame = frames?.isMultiFrame == true,
+                                fallbackBitmap = null,
+                                targetHeight = cit.species.targetHeight,
+                                tintHex = if (cit.tintHex == 0xFFFFFFFFL) 0L else cit.tintHex
+                            )
+                            val distToPlayer = hypot(cit.x - p.x, cit.y - p.y)
+                            if (distToPlayer <= 108f) {
+                                val tag = if (cit.headingHome) "${cit.name} • Home" else cit.name
+                                val labelY = cit.y - cit.species.targetHeight - 4f
+                                drawContext.canvas.nativeCanvas.save()
+                                drawContext.canvas.nativeCanvas.scale(0.27f, 0.27f, cit.x, labelY)
+                                labelPaint.color = if (cit.headingHome) {
+                                    android.graphics.Color.argb(235, 255, 214, 148)
+                                } else {
+                                    android.graphics.Color.argb(228, 232, 238, 250)
+                                }
+                                drawContext.canvas.nativeCanvas.drawText(tag, cit.x, labelY, labelPaint)
+                                drawContext.canvas.nativeCanvas.restore()
+                            }
+                        })
+                    }
+
+                    for (kid in engine.cityLifeController.pickpockets) {
+                        if (kid.isHiddenAtNight) continue
+                        if (kid.x !in cullLeft..cullRight || kid.y !in cullTop..cullBottom) continue
+                        renderList.add(RenderEntry(kid.y) {
+                            val isFleeing = kid.state == com.example.game.engine.ThiefState.FLEEING
+                            val isStalking = kid.state == com.example.game.engine.ThiefState.STALKING
+                            val frames = PixelArtSprites.getCitizenAnimFrames("KID_THIEF")
+                            val stepRate = if (isFleeing || isStalking) 10.5f else 6.0f
+                            val wIdx = (kid.animTime * stepRate).toInt()
+                            val kState = when {
+                                isFleeing || isStalking -> AnimState.RUN
+                                kid.isMoving -> AnimState.WALK
+                                else -> AnimState.IDLE
+                            }
+                            val spriteImg = frames?.let {
+                                if (kid.isMoving && it.walkFrames.isNotEmpty()) {
+                                    it.walkFrames[wIdx % it.walkFrames.size]
+                                } else it.idle
+                            }
+                            if (isFleeing) {
+                                val pulse = 0.55f + 0.45f * abs(sin(engine.worldAnimTime * 11f))
+                                drawOval(
+                                    color = Color(0xFFFF4B3E).copy(alpha = 0.42f * pulse),
+                                    topLeft = Offset(kid.x - 16f, kid.y - 6f),
+                                    size = Size(32f, 12f)
+                                )
+                                drawOval(
+                                    color = Color(0xFFFFD84D).copy(alpha = 0.9f * pulse),
+                                    topLeft = Offset(kid.x - 16f, kid.y - 6f),
+                                    size = Size(32f, 12f),
+                                    style = Stroke(width = 1.6f)
+                                )
+                            }
+                            drawCharacterSprite(
+                                x = kid.x,
+                                y = kid.y,
+                                facing = kid.facing,
+                                animState = kState,
+                                animTime = kid.animTime,
+                                attackProgress = 0f,
+                                isHurt = false,
+                                isBlocking = false,
+                                spriteImg = spriteImg,
+                                hasMultiFrame = frames?.isMultiFrame == true,
+                                fallbackBitmap = null,
+                                targetHeight = 35f
+                            )
+                            if (isFleeing) {
+                                val bob = sin(engine.worldAnimTime * 12f) * 2.5f
+                                val badgeY = kid.y - 42f + bob
+                                drawRoundRect(
+                                    color = Color(0xE62B0B0B),
+                                    topLeft = Offset(kid.x - 20f, badgeY - 7.5f),
+                                    size = Size(40f, 11f),
+                                    cornerRadius = CornerRadius(3f, 3f)
+                                )
+                                drawRoundRect(
+                                    color = Color(0xFFFFD84D),
+                                    topLeft = Offset(kid.x - 20f, badgeY - 7.5f),
+                                    size = Size(40f, 11f),
+                                    cornerRadius = CornerRadius(3f, 3f),
+                                    style = Stroke(width = 0.9f)
+                                )
+                                drawContext.canvas.nativeCanvas.save()
+                                drawContext.canvas.nativeCanvas.scale(0.28f, 0.28f, kid.x, badgeY + 0.5f)
+                                labelPaint.color = android.graphics.Color.rgb(255, 224, 102)
+                                drawContext.canvas.nativeCanvas.drawText("! ${kid.stolenCoins}c", kid.x, badgeY + 0.5f, labelPaint)
+                                drawContext.canvas.nativeCanvas.restore()
+                            }
+                            val bark = kid.barkText
+                            if (kid.barkTimer > 0f && !bark.isNullOrBlank()) {
+                                drawTauntBubble(kid.x, kid.y - (if (isFleeing) 56f else 42f), bark, labelPaint)
+                            }
+                        })
+                    }
+
+                    for (wagon in engine.cityLifeController.carriages) {
+                        if (wagon.isOffRoute) continue
+                        if (wagon.x !in (cullLeft - 90f)..(cullRight + 90f) || wagon.y !in cullTop..cullBottom) continue
+                        renderList.add(RenderEntry(wagon.y) {
+                            val sprite = PixelArtSprites.getCarriageSprite()
+                            if (sprite != null) {
+                                val targetH = 72f
+                                val aspect = sprite.widthPx.toFloat() / sprite.heightPx.coerceAtLeast(1).toFloat()
+                                val targetW = targetH * aspect
+                                val rolling = !wagon.isTrading
+                                val bounceY = if (rolling) -abs(sin(wagon.wheelTime * 11f)) * 1.4f else 0f
+                                // Soft trade ring beneath halted carriage
+                                if (wagon.isTrading) {
+                                    val pulse = 0.6f + 0.4f * abs(sin(engine.worldAnimTime * 4.2f))
+                                    drawOval(
+                                        color = Color(0xFFFFD86B).copy(alpha = 0.22f * pulse),
+                                        topLeft = Offset(wagon.x - targetW * 0.48f, wagon.y - 12f),
+                                        size = Size(targetW * 0.96f, 22f)
+                                    )
+                                    drawOval(
+                                        color = Color(0xFFFFD86B).copy(alpha = 0.72f * pulse),
+                                        topLeft = Offset(wagon.x - targetW * 0.48f, wagon.y - 12f),
+                                        size = Size(targetW * 0.96f, 22f),
+                                        style = Stroke(width = 1.6f)
+                                    )
+                                }
+                                // Ground shadow under wagon & ground dragon
+                                drawOval(
+                                    color = Color(0x6809070F),
+                                    topLeft = Offset(wagon.x - targetW * 0.46f, wagon.y - 7f),
+                                    size = Size(targetW * 0.92f, 14f)
+                                )
+                                val flipX = wagon.directionX < 0f
+                                withTransform({
+                                    if (flipX) {
+                                        scale(-1f, 1f, pivot = Offset(wagon.x, wagon.y))
+                                    }
+                                }) {
+                                    drawImage(
+                                        image = sprite.bitmap,
+                                        dstOffset = IntOffset(
+                                            (wagon.x - targetW / 2f).roundToInt(),
+                                            (wagon.y - targetH + 4f + bounceY).roundToInt()
+                                        ),
+                                        dstSize = IntSize(targetW.roundToInt().coerceAtLeast(1), targetH.roundToInt().coerceAtLeast(1)),
+                                        filterQuality = FilterQuality.None
+                                    )
+                                }
+                                if (wagon.isTrading) {
+                                    val secs = wagon.tradeTimer.toInt().coerceAtLeast(1)
+                                    val tagY = wagon.y - targetH - 7f + sin(engine.worldAnimTime * 4f) * 1.6f
+                                    drawRoundRect(
+                                        color = Color(0xE0141A2E),
+                                        topLeft = Offset(wagon.x - 36f, tagY - 7.5f),
+                                        size = Size(72f, 11.5f),
+                                        cornerRadius = CornerRadius(3f, 3f)
+                                    )
+                                    drawRoundRect(
+                                        color = Color(0xFFF6D265),
+                                        topLeft = Offset(wagon.x - 36f, tagY - 7.5f),
+                                        size = Size(72f, 11.5f),
+                                        cornerRadius = CornerRadius(3f, 3f),
+                                        style = Stroke(width = 0.9f)
+                                    )
+                                    drawContext.canvas.nativeCanvas.save()
+                                    drawContext.canvas.nativeCanvas.scale(0.27f, 0.27f, wagon.x, tagY + 0.6f)
+                                    labelPaint.color = android.graphics.Color.rgb(255, 228, 128)
+                                    drawContext.canvas.nativeCanvas.drawText("TRADE • ${secs}s", wagon.x, tagY + 0.6f, labelPaint)
+                                    drawContext.canvas.nativeCanvas.restore()
+                                }
+                                val shout = wagon.shoutText
+                                if (wagon.shoutTimer > 0f && !shout.isNullOrBlank()) {
+                                    drawTauntBubble(wagon.x, wagon.y - targetH - 19f, shout, labelPaint)
+                                }
+                            }
+                        })
+                    }
+                }
+
                 renderList.add(RenderEntry(p.y) {
-                    val poseIdx = engine.combatController.resolvePlayerPoseIndex(p)
+                    val isAttackPose = p.animState == AnimState.ATTACK ||
+                        p.animState == AnimState.KICK ||
+                        p.animState == AnimState.PUSH ||
+                        p.combatActionState == CombatActionState.ATTACK_WINDUP ||
+                        p.combatActionState == CombatActionState.ATTACK_STRIKE ||
+                        p.combatActionState == CombatActionState.ATTACK_RECOVERY ||
+                        p.combatActionState == CombatActionState.KICK_WINDUP ||
+                        p.combatActionState == CombatActionState.KICK_STRIKE ||
+                        p.combatActionState == CombatActionState.KICK_RECOVERY ||
+                        p.combatActionState == CombatActionState.PUSH_SHOVE
                     val atkProg = when (p.combatActionState) {
                         CombatActionState.ATTACK_WINDUP, CombatActionState.KICK_WINDUP -> 0.16f
                         CombatActionState.ATTACK_STRIKE, CombatActionState.KICK_STRIKE, CombatActionState.PUSH_SHOVE -> 0.56f
@@ -430,7 +646,7 @@ fun WorldCanvasView(
                     val animFrames = PixelArtSprites.getPlayerAnimFrames(p.activeCharacter)
                     val spriteImg = animFrames?.let {
                         when {
-                            p.animState == AnimState.ATTACK || p.animState == AnimState.KICK || p.animState == AnimState.PUSH || poseIdx == 3 -> it.attack
+                            isAttackPose -> it.attack
                             p.animState == AnimState.WALK -> if (it.walkFrames.isNotEmpty()) {
                                 it.walkFrames[walkFrame % it.walkFrames.size]
                             } else it.idle
@@ -667,10 +883,18 @@ fun WorldCanvasView(
                     }
                 }
 
-                // 6. Warm Point Light Halos (dimmed slightly during HEAVY_RAIN)
-                val isDark = map.isInterior || hud.timePhase == TimePhase.DUSK || hud.timePhase == TimePhase.NIGHT
-                val rainDim = if (hud.weather == WeatherType.HEAVY_RAIN && !map.isInterior) 0.68f else 1f
-                val lightAlphaScale = (if (isDark) 1f else 0.42f) * rainDim
+                // 6. Warm Point Light Halos (smoothly brighten from dusk through dawn; dim slightly in storm)
+                val hNow = ((hud.gameHour % 24f) + 24f) % 24f
+                val darknessFactor = when {
+                    map.isInterior -> 0.88f
+                    hNow < 5.0f || hNow >= 21.0f -> 1.0f
+                    hNow in 5.0f..7.2f -> 1f - ((hNow - 5.0f) / 2.2f)
+                    hNow in 16.8f..21.0f -> ((hNow - 16.8f) / 4.2f)
+                    else -> 0f
+                }.coerceIn(0f, 1f)
+                val isDark = darknessFactor > 0.35f
+                val rainDim = if (hud.weather == WeatherType.HEAVY_RAIN && !map.isInterior) 0.72f else 1f
+                val lightAlphaScale = (0.30f + darknessFactor * 0.92f) * rainDim
                 for (prop in mapProps) {
                     when (prop.type) {
                         PropType.TORCH, PropType.LANTERN, PropType.CAMPFIRE, PropType.SAVE_CRYSTAL -> {
@@ -760,41 +984,153 @@ fun WorldCanvasView(
                         else -> Unit
                     }
                 }
+                // Warm hanging lantern halo on active Ground-Dragon trading carriages
+                if (engine.currentMapId == MapId.ROYAL_PLAZA && darknessFactor > 0.12f) {
+                    for (w in engine.cityLifeController.carriages) {
+                        if (w.isOffRoute) continue
+                        val lanX = w.x - w.directionX * 48f
+                        val lanY = w.y - 34f
+                        val r = 68f + darknessFactor * 42f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0xFFFFC96B).copy(alpha = 0.40f * darknessFactor), Color.Transparent),
+                                center = Offset(lanX, lanY),
+                                radius = r
+                            ),
+                            radius = r,
+                            center = Offset(lanX, lanY)
+                        )
+                    }
+                }
             }
 
-            // 7. Golden-Hour / Day-Night Atmospheric Grading & Diagonal Sunbeams
-            if (!map.isInterior && (hud.timePhase == TimePhase.MORNING || hud.timePhase == TimePhase.AFTERNOON)) {
+            // 7. Smooth Continuous 24-Hour Day-to-Night Atmospheric Grading, Sunbeams & Night Fireflies
+            if (map.isInterior) {
+                drawRect(Color(0x2E120C1E))
+            } else {
+                val hr = ((hud.gameHour % 24f) + 24f) % 24f
+                fun lerpCol(a: Color, b: Color, t: Float): Color {
+                    val c = t.coerceIn(0f, 1f)
+                    return Color(
+                        red = a.red + (b.red - a.red) * c,
+                        green = a.green + (b.green - a.green) * c,
+                        blue = a.blue + (b.blue - a.blue) * c,
+                        alpha = a.alpha + (b.alpha - a.alpha) * c
+                    )
+                }
+
+                val nightTop = Color(0x82060B22)
+                val nightBot = Color(0x6E0B1330)
+                val dawnTop = Color(0x3D6A4682)
+                val dawnBot = Color(0x36FFA973)
+                val morningTop = Color(0x1FFFD982)
+                val morningBot = Color(0x10FFB56B)
+                val noonTop = Color(0x0DFFF6D6)
+                val noonBot = Color(0x05FFFFFF)
+                val sunsetTop = Color(0x467E2F54)
+                val sunsetBot = Color(0x48F57F38)
+                val twilightTop = Color(0x6B251A4A)
+                val twilightBot = Color(0x5245234F)
+
+                val (topTint, botTint) = when {
+                    hr < 4.5f -> nightTop to nightBot
+                    hr < 6.5f -> {
+                        val t = (hr - 4.5f) / 2.0f
+                        lerpCol(nightTop, dawnTop, t) to lerpCol(nightBot, dawnBot, t)
+                    }
+                    hr < 8.5f -> {
+                        val t = (hr - 6.5f) / 2.0f
+                        lerpCol(dawnTop, morningTop, t) to lerpCol(dawnBot, morningBot, t)
+                    }
+                    hr < 11.5f -> {
+                        val t = (hr - 8.5f) / 3.0f
+                        lerpCol(morningTop, noonTop, t) to lerpCol(morningBot, noonBot, t)
+                    }
+                    hr < 16.0f -> noonTop to noonBot
+                    hr < 18.2f -> {
+                        val t = (hr - 16.0f) / 2.2f
+                        lerpCol(noonTop, sunsetTop, t) to lerpCol(noonBot, sunsetBot, t)
+                    }
+                    hr < 20.0f -> {
+                        val t = (hr - 18.2f) / 1.8f
+                        lerpCol(sunsetTop, twilightTop, t) to lerpCol(sunsetBot, twilightBot, t)
+                    }
+                    hr < 21.5f -> {
+                        val t = (hr - 20.0f) / 1.5f
+                        lerpCol(twilightTop, nightTop, t) to lerpCol(twilightBot, nightBot, t)
+                    }
+                    else -> nightTop to nightBot
+                }
+
                 drawRect(
                     Brush.linearGradient(
-                        colors = listOf(Color(0x1FFFD47A), Color.Transparent, Color(0x14FF9F5A)),
+                        colors = listOf(topTint, lerpCol(topTint, botTint, 0.5f), botTint),
                         start = Offset.Zero,
                         end = Offset(viewW, viewH)
                     )
                 )
-                val beamAlpha = if (hud.timePhase == TimePhase.MORNING) 0.075f else 0.055f
-                for (i in 0..2) {
-                    val xStart = viewW * (0.08f + i * 0.28f)
-                    val path = Path().apply {
-                        moveTo(xStart, 0f)
-                        lineTo(xStart + viewW * 0.12f, 0f)
-                        lineTo(xStart + viewW * 0.34f, viewH)
-                        lineTo(xStart + viewW * 0.18f, viewH)
-                        close()
-                    }
-                    drawPath(
-                        path = path,
-                        brush = Brush.verticalGradient(
-                            listOf(Color(0xFFFFE59E).copy(alpha = beamAlpha), Color.Transparent)
+
+                // Diagonal warm sunbeams during morning & golden-hour sunset
+                val beamAlpha = when {
+                    hr in 6.2f..10.5f -> 0.075f * sin(((hr - 6.2f) / 4.3f) * Math.PI.toFloat())
+                    hr in 15.8f..19.0f -> 0.092f * sin(((hr - 15.8f) / 3.2f) * Math.PI.toFloat())
+                    else -> 0f
+                }.coerceIn(0f, 0.1f)
+                if (beamAlpha > 0.006f) {
+                    val beamCol = if (hr >= 15.5f) Color(0xFFFFA857) else Color(0xFFFFE8A6)
+                    val shift = if (hr >= 15.5f) -0.14f else 0.18f
+                    for (i in 0..2) {
+                        val xStart = viewW * (0.12f + i * 0.28f)
+                        val path = Path().apply {
+                            moveTo(xStart, 0f)
+                            lineTo(xStart + viewW * 0.11f, 0f)
+                            lineTo(xStart + viewW * (0.14f + shift), viewH)
+                            lineTo(xStart + viewW * shift, viewH)
+                            close()
+                        }
+                        drawPath(
+                            path = path,
+                            brush = Brush.verticalGradient(
+                                listOf(beamCol.copy(alpha = beamAlpha), Color.Transparent)
+                            )
                         )
+                    }
+                }
+
+                // Soft moonlight shimmer & drifting fireflies during deep twilight/night
+                val nightVis = when {
+                    hr < 4.8f || hr >= 20.8f -> 1f
+                    hr in 4.8f..6.2f -> 1f - (hr - 4.8f) / 1.4f
+                    hr in 19.2f..20.8f -> (hr - 19.2f) / 1.6f
+                    else -> 0f
+                }.coerceIn(0f, 1f)
+                if (nightVis > 0.05f) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0x2899C2FF).copy(alpha = 0.22f * nightVis), Color.Transparent),
+                            center = Offset(viewW * 0.80f, viewH * 0.14f),
+                            radius = maxOf(viewW, viewH) * 0.42f
+                        ),
+                        radius = maxOf(viewW, viewH) * 0.42f,
+                        center = Offset(viewW * 0.80f, viewH * 0.14f)
                     )
+                    for (i in 0 until 14) {
+                        val seed = i * 37.3f
+                        val fx = ((viewW * ((i * 0.173f) % 1f)) + sin(engine.worldAnimTime * 0.55f + seed) * 28f + viewW) % viewW
+                        val fy = ((viewH * ((i * 0.239f + 0.08f) % 0.85f)) + cos(engine.worldAnimTime * 0.45f + seed) * 18f + viewH) % viewH
+                        val tw = (0.35f + 0.65f * abs(sin(engine.worldAnimTime * (1.8f + (i % 4) * 0.5f) + seed))) * nightVis
+                        drawCircle(
+                            color = Color(0xFFFFE680).copy(alpha = 0.42f * tw),
+                            radius = 4.2f,
+                            center = Offset(fx, fy)
+                        )
+                        drawCircle(
+                            color = Color(0xFFFFFBE0).copy(alpha = 0.85f * tw),
+                            radius = 1.4f,
+                            center = Offset(fx, fy)
+                        )
+                    }
                 }
-            } else {
-                val tint = when {
-                    map.isInterior -> Color(0x2E120C1E)
-                    hud.timePhase == TimePhase.DUSK -> Color(0x3D7A3142)
-                    else -> Color(0x680B0B24)
-                }
-                drawRect(tint)
             }
 
             if (hud.weather == WeatherType.FOG) {

@@ -51,6 +51,12 @@ object PixelArtSprites {
         return SpriteImageLoader.getCharacterAnimFrames(key)
     }
 
+    fun getCitizenAnimFrames(roleKey: String): SpriteImageLoader.CharacterAnimFrames? =
+        SpriteImageLoader.getCharacterAnimFrames(roleKey)
+
+    fun getCarriageSprite(): SpriteImageLoader.LoadedSprite? =
+        SpriteImageLoader.getCarriageImage()
+
     fun getPlayerSpriteImage(charId: PlayableCharacterId): SpriteImageLoader.LoadedSprite? =
         SpriteImageLoader.getCharacterImage(charId.name)
 

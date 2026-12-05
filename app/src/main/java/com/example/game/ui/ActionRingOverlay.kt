@@ -120,10 +120,10 @@ fun ActionRingOverlay(
     dodgeUnlocked: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val scale = (availableWidthDp.value / GameBalance.RING_REF_WIDTH_DP).coerceIn(0.66f, 1.02f)
-    val unitDp = (GameBalance.RING_BASE_UNIT_DP * scale).dp
-    val boxWidthDp = unitDp * 3.72f
-    val boxHeightDp = unitDp * 2.66f
+    val scale = (availableWidthDp.value / GameBalance.RING_REF_WIDTH_DP).coerceIn(0.60f, 0.91f)
+    val unitDp = (GameBalance.RING_BASE_UNIT_DP * scale * 0.89f).dp
+    val boxWidthDp = unitDp * 3.44f
+    val boxHeightDp = unitDp * 2.46f
 
     val density = LocalDensity.current
     val unitPx = with(density) { unitDp.toPx() }
@@ -204,28 +204,28 @@ fun ActionRingOverlay(
 
     fun mirrorX(rx: Float): Float = if (leftHanded) boxWPx - rx else rx
 
-    // Curved arcade fan anchored around dominant bottom-right PUNCH disc
-    val pAnchorX = boxWPx - unitPx * 0.72f
-    val pAnchorY = boxHPx - unitPx * 0.66f
+    // Gently compacted curved arcade fan anchored around bottom-right PUNCH disc
+    val pAnchorX = boxWPx - unitPx * 0.66f
+    val pAnchorY = boxHPx - unitPx * 0.61f
 
     val slotCenters = mapOf(
         RingSlot.PUNCH to Offset(mirrorX(pAnchorX), pAnchorY),
-        RingSlot.DODGE to Offset(mirrorX(pAnchorX - unitPx * 1.12f), pAnchorY + unitPx * 0.14f),
-        RingSlot.KICK to Offset(mirrorX(pAnchorX - unitPx * 0.86f), pAnchorY - unitPx * 0.74f),
-        RingSlot.MAGIC to Offset(mirrorX(pAnchorX + unitPx * 0.08f), pAnchorY - unitPx * 1.14f),
-        RingSlot.POTION to Offset(mirrorX(pAnchorX - unitPx * 0.72f), pAnchorY - unitPx * 1.56f),
-        RingSlot.GUARD to Offset(mirrorX(pAnchorX - unitPx * 1.72f), pAnchorY - unitPx * 0.66f),
-        RingSlot.PUSH to Offset(mirrorX(pAnchorX - unitPx * 2.02f), pAnchorY + unitPx * 0.14f)
+        RingSlot.DODGE to Offset(mirrorX(pAnchorX - unitPx * 1.01f), pAnchorY + unitPx * 0.12f),
+        RingSlot.KICK to Offset(mirrorX(pAnchorX - unitPx * 0.78f), pAnchorY - unitPx * 0.67f),
+        RingSlot.MAGIC to Offset(mirrorX(pAnchorX + unitPx * 0.07f), pAnchorY - unitPx * 1.03f),
+        RingSlot.POTION to Offset(mirrorX(pAnchorX - unitPx * 0.65f), pAnchorY - unitPx * 1.40f),
+        RingSlot.GUARD to Offset(mirrorX(pAnchorX - unitPx * 1.56f), pAnchorY - unitPx * 0.59f),
+        RingSlot.PUSH to Offset(mirrorX(pAnchorX - unitPx * 1.83f), pAnchorY + unitPx * 0.12f)
     )
 
     val slotRadii = mapOf(
-        RingSlot.PUNCH to unitPx * 0.57f,
-        RingSlot.DODGE to unitPx * 0.37f,
-        RingSlot.KICK to unitPx * 0.41f,
-        RingSlot.MAGIC to unitPx * 0.44f,
-        RingSlot.POTION to unitPx * 0.29f,
-        RingSlot.GUARD to unitPx * 0.32f,
-        RingSlot.PUSH to unitPx * 0.27f
+        RingSlot.PUNCH to unitPx * 0.54f,
+        RingSlot.DODGE to unitPx * 0.35f,
+        RingSlot.KICK to unitPx * 0.39f,
+        RingSlot.MAGIC to unitPx * 0.42f,
+        RingSlot.POTION to unitPx * 0.275f,
+        RingSlot.GUARD to unitPx * 0.30f,
+        RingSlot.PUSH to unitPx * 0.255f
     )
 
     fun hitTestSlot(pos: Offset): RingSlot? {

@@ -664,4 +664,107 @@ class ExampleUnitTest {
     assertEquals("Satella", soloDlg.lines.first().speakerName)
     assertEquals("emilia_l1_reveal_problem", soloDlg.choices.first().nextNodeId)
   }
+
+  @Test
+  fun timePhase_fromHourHasNoBoundaryNightFlashes() {
+    assertEquals(TimePhase.NIGHT, TimePhase.fromHour(5.995f))
+    assertEquals(TimePhase.MORNING, TimePhase.fromHour(6.0f))
+    assertEquals(TimePhase.MORNING, TimePhase.fromHour(11.995f))
+    assertEquals(TimePhase.AFTERNOON, TimePhase.fromHour(12.0f))
+    assertEquals(TimePhase.AFTERNOON, TimePhase.fromHour(16.995f))
+    assertEquals(TimePhase.DUSK, TimePhase.fromHour(17.0f))
+    assertEquals(TimePhase.DUSK, TimePhase.fromHour(19.995f))
+    assertEquals(TimePhase.NIGHT, TimePhase.fromHour(20.0f))
+    assertEquals(TimePhase.NIGHT, TimePhase.fromHour(23.999f))
+    assertEquals(TimePhase.NIGHT, TimePhase.fromHour(24.0f))
+  }
+
+  @Test
+  fun cityLife_diverseSpeciesNightSchedulesCarriagesAndPickpocketsWork() {
+    val plaza = WorldMaps.getMap(MapId.ROYAL_PLAZA)
+    val life = com.example.game.engine.CityLifeController(kotlin.random.Random(42))
+    life.reset(initialHour = 9.5f)
+
+    // All 5 species present and registered with bundled pixel-art image sprites
+    val presentSpecies = life.citizens.map { it.species }.toSet()
+    assertEquals(com.example.game.engine.CitizenSpecies.entries.toSet(), presentSpecies)
+    assertTrue("Expected at least 12 living citizens", life.citizens.size >= 12)
+    for (sp in com.example.game.engine.CitizenSpecies.entries) {
+      assertTrue("Missing image sprite for ${sp.spriteRoleKey}", com.example.game.graphics.SpriteImageLoader.hasCharacterImage(sp.spriteRoleKey))
+    }
+    assertTrue("Missing image sprite for KID_THIEF", com.example.game.graphics.SpriteImageLoader.hasCharacterImage("KID_THIEF"))
+
+    // Every citizen spawns and has a home door on walkable ground
+    for (c in life.citizens) {
+      assertFalse("${c.name} spawn (${c.x},${c.y}) is solid", plaza.isSolidAtWorld(c.x, c.y))
+      assertFalse("${c.name} home door (${c.homeDoorX},${c.homeDoorY}) is solid", plaza.isSolidAtWorld(c.homeDoorX, c.homeDoorY))
+    }
+
+    // Grand E-W Boulevard carriage track is completely clear between West & East gates
+    for (tx in 2..93) {
+      val wx = tx * 32f + 16f
+      assertFalse("Boulevard blocked at tx=$tx (x=$wx, y=${com.example.game.engine.CityLifeController.BOULEVARD_Y})",
+        plaza.isSolidAtWorld(wx, com.example.game.engine.CityLifeController.BOULEVARD_Y))
+    }
+
+    // Step Otto's carriage forward until it reaches its Central Fountain Plaza stop and opens trading
+    val otto = life.carriages.first()
+    var arrivedCount = 0
+    repeat(120) {
+      life.step(
+        dt = 0.1f, currentMapId = MapId.ROYAL_PLAZA, map = plaza, gameHour = 10.0f,
+        playerX = 100f, playerY = 100f, playerCoins = 50, allowTheft = false,
+        onPickpocketSteal = { _, _ -> }, onPickpocketEscaped = { _, _ -> },
+        onCarriageArrived = { arrivedCount++ }
+      )
+    }
+    assertTrue("Otto's dragon carriage should stop and trade along the boulevard", otto.isTrading || arrivedCount > 0)
+
+    // Carriage trader rotating stock and custom display name
+    val morningWares = NarrativeDatabase.getDynamicShopItems("carriage_trader", 1, TimePhase.MORNING, emptySet())
+    assertTrue("carriage_trader should stock >= 5 items", morningWares.size >= 5)
+    assertEquals("GROUND-DRAGON TRADE CARRIAGE", NarrativeDatabase.shopDisplayName("carriage_trader"))
+
+    // Night curfew brings non-night-owl citizens indoors & parks carriages off-route
+    life.reset(initialHour = 21.5f)
+    val indoorCount = life.citizens.count { it.isIndoors }
+    assertTrue("Most citizens should be indoors at night (was $indoorCount/${life.citizens.size})", indoorCount >= life.citizens.size - 3)
+    assertTrue("Carriages should pause off-route at deep night", life.carriages.all { it.isOffRoute })
+
+    // Dawn re-emerges citizens back outside
+    life.step(
+      dt = 0.1f, currentMapId = MapId.ROYAL_PLAZA, map = plaza, gameHour = 6.5f,
+      playerX = 100f, playerY = 100f, playerCoins = 50, allowTheft = false,
+      onPickpocketSteal = { _, _ -> }, onPickpocketEscaped = { _, _ -> }
+    )
+    assertTrue("All citizens should come outside in the morning", life.citizens.none { it.isIndoors })
+
+    // Pickpocket kid steals coins when player passes close by, then refunds + bonus when caught
+    life.reset(initialHour = 11.0f)
+    val pip = life.pickpockets.first()
+    pip.cooldownTimer = 0f
+    var coins = 40
+    var stolenAmt = 0
+    repeat(60) {
+      life.step(
+        dt = 0.08f, currentMapId = MapId.ROYAL_PLAZA, map = plaza, gameHour = 11.0f,
+        playerX = pip.x + 12f, playerY = pip.y, playerCoins = coins, allowTheft = true,
+        onPickpocketSteal = { _, amt ->
+          stolenAmt = amt
+          coins -= amt
+        },
+        onPickpocketEscaped = { _, _ -> }
+      )
+      if (stolenAmt > 0) return@repeat
+    }
+    assertTrue("Pickpocket kid should have stolen coins (stolen=$stolenAmt)", stolenAmt in 6..16)
+    assertEquals(com.example.game.engine.ThiefState.FLEEING, pip.state)
+
+    val caught = life.tryCatchFleeingKid(pip.x + 10f, pip.y)
+    assertNotNull("Fleeing pickpocket should be catchable", caught)
+    assertEquals(stolenAmt, caught!!.second)
+    assertTrue("Catching should grant a small recovered bonus", caught.third >= 0)
+    assertEquals(com.example.game.engine.ThiefState.COOLDOWN, pip.state)
+  }
 }
+
