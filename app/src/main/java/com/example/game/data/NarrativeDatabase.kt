@@ -18,10 +18,332 @@ import com.example.game.model.QuestStatus
 import com.example.game.model.RelationshipState
 import com.example.game.model.TimePhase
 
+import com.example.game.model.NpcRuntime
+import com.example.game.model.WorldProp
+
+data class StoryBeat(
+    val step: Int,
+    val title: String,
+    val shortObjective: String,
+    val mapHint: MapId
+)
+
+data class StoryGuidance(
+    val step: Int,
+    val total: Int,
+    val chapterLabel: String,
+    val objectiveText: String,
+    val targetMapId: MapId,
+    val targetX: Float,
+    val targetY: Float,
+    val targetLabel: String,
+    val targetNpcId: NpcId? = null,
+    val targetPortalId: String? = null,
+    val crossMapHint: String? = null
+)
+
 object NarrativeDatabase {
 
     fun emiliaLabel(memory: PersistentMemory): String =
         if ("emilia_name_known" in memory.permanentFlags || "epilogue_completed" in memory.permanentFlags) "Emilia" else "Satella"
+
+    /** The 13 canonical Chapter 1 (Loop 1) Story Mode beats requested by the player. */
+    val arc1StoryBeats: List<StoryBeat> = listOf(
+        StoryBeat(1, "Encounter the Thugs", "Head west from the Plaza into the Back Alley.", MapId.BACK_ALLEY),
+        StoryBeat(2, "Surrounded in the Alley", "Ton, Chin, and Kan block the exits around Subaru.", MapId.BACK_ALLEY),
+        StoryBeat(3, "Try to Negotiate", "Attempt to talk your way out of the confrontation.", MapId.BACK_ALLEY),
+        StoryBeat(4, "Confrontation Escalates", "The thugs turn aggressive — defend yourself!", MapId.BACK_ALLEY),
+        StoryBeat(5, "Subaru Gets Beaten", "Overpowered three-to-one in the shadowed alley.", MapId.BACK_ALLEY),
+        StoryBeat(6, "Silver Spirit Arrives", "A silver-haired half-elf rescues Subaru with ice magic.", MapId.BACK_ALLEY),
+        StoryBeat(7, "Meet Your Rescuer", "Speak with the silver-haired girl and introduce yourself.", MapId.BACK_ALLEY),
+        StoryBeat(8, "The Stolen Insignia", "Learn that her royal Dragon Insignia was stolen.", MapId.BACK_ALLEY),
+        StoryBeat(9, "Offer to Help", "Promise to help her recover the stolen insignia.", MapId.BACK_ALLEY),
+        StoryBeat(10, "Search the Capital", "Ask Kadomon, Plum, or vendors in the Plaza for clues.", MapId.ROYAL_PLAZA),
+        StoryBeat(11, "Identify the Thief", "Discover a blonde girl named Felt stole the insignia.", MapId.BACK_ALLEY),
+        StoryBeat(12, "Track Down Felt", "Follow the trail across the Slums canal to confront Felt.", MapId.SLUMS_DISTRICT),
+        StoryBeat(13, "Head to the Loot House", "Follow Felt to Old Man Rom's Loot House.", MapId.SLUMS_DISTRICT)
+    )
+
+    fun currentLoop1StoryStep(worldFlags: Set<String>): Int {
+        for (s in 13 downTo 1) {
+            if ("story_step_$s" in worldFlags) return s
+        }
+        return if ("kadomon_intro" in worldFlags) 1 else 0
+    }
+
+    fun loop1ClueCount(worldFlags: Set<String>): Int {
+        var count = 0
+        if ("clue_kadomon_felt" in worldFlags) count++
+        if ("clue_plum_felt" in worldFlags) count++
+        if ("clue_merchant_felt" in worldFlags) count++
+        if ("clue_guard_felt" in worldFlags) count++
+        return count
+    }
+
+    /** Graph BFS returning the next hop map on the shortest route from [from] to [to]. */
+    fun nextHopMap(from: MapId, to: MapId): MapId? {
+        if (from == to) return null
+        val edges = mapOf(
+            MapId.CAPITAL_INN to listOf(MapId.ROYAL_PLAZA),
+            MapId.ROYAL_PLAZA to listOf(MapId.CAPITAL_INN, MapId.BACK_ALLEY, MapId.FOREST_PATH),
+            MapId.BACK_ALLEY to listOf(MapId.ROYAL_PLAZA, MapId.SLUMS_DISTRICT),
+            MapId.SLUMS_DISTRICT to listOf(MapId.BACK_ALLEY, MapId.LOOT_CELLAR),
+            MapId.LOOT_CELLAR to listOf(MapId.SLUMS_DISTRICT),
+            MapId.FOREST_PATH to listOf(MapId.ROYAL_PLAZA, MapId.ROSWALL_COURTYARD),
+            MapId.ROSWALL_COURTYARD to listOf(MapId.FOREST_PATH)
+        )
+        val visited = mutableSetOf(from)
+        val queue = ArrayDeque<Pair<MapId, MapId>>()
+        for (nb in edges[from].orEmpty()) {
+            if (nb == to) return nb
+            visited.add(nb)
+            queue.add(nb to nb)
+        }
+        while (queue.isNotEmpty()) {
+            val (cur, firstHop) = queue.removeFirst()
+            for (nb in edges[cur].orEmpty()) {
+                if (nb == to) return firstHop
+                if (visited.add(nb)) queue.add(nb to firstHop)
+            }
+        }
+        return null
+    }
+
+    /**
+     * Resolves the live guided quest objective, step counter, and exact in-world compass waypoint.
+     * Automatically directs the arrow to the connecting portal whenever the goal lies on another map.
+     */
+    fun resolveObjectiveAndWaypoint(
+        loop: Int,
+        currentMapId: MapId,
+        worldFlags: Set<String>,
+        memory: PersistentMemory,
+        npcs: List<NpcRuntime> = emptyList(),
+        props: List<WorldProp> = emptyList()
+    ): StoryGuidance {
+        val silverName = emiliaLabel(memory)
+        val epilogueDone = "epilogue_completed" in memory.permanentFlags
+
+        fun npcPos(id: NpcId, fallbackMap: MapId, fx: Float, fy: Float): Triple<MapId, Float, Float> {
+            val live = npcs.firstOrNull { it.id == id }
+            return if (live != null) Triple(live.mapId, live.x, live.y) else Triple(fallbackMap, fx, fy)
+        }
+
+        fun portalTo(from: MapId, nextMap: MapId): WorldProp? =
+            props.firstOrNull { it.mapId == from && it.targetMap == nextMap }
+
+        fun routeTo(
+            step: Int,
+            total: Int,
+            chapter: String,
+            objective: String,
+            destMap: MapId,
+            destX: Float,
+            destY: Float,
+            destLabel: String,
+            destNpc: NpcId? = null,
+            destPortalId: String? = null
+        ): StoryGuidance {
+            if (currentMapId == destMap) {
+                return StoryGuidance(
+                    step = step,
+                    total = total,
+                    chapterLabel = chapter,
+                    objectiveText = objective,
+                    targetMapId = destMap,
+                    targetX = destX,
+                    targetY = destY,
+                    targetLabel = destLabel,
+                    targetNpcId = destNpc,
+                    targetPortalId = destPortalId,
+                    crossMapHint = null
+                )
+            }
+            val nextMap = nextHopMap(currentMapId, destMap) ?: destMap
+            val p = portalTo(currentMapId, nextMap)
+            val fallbackPos = when (currentMapId to nextMap) {
+                MapId.ROYAL_PLAZA to MapId.BACK_ALLEY -> 32f to 304f
+                MapId.ROYAL_PLAZA to MapId.FOREST_PATH -> 984f to 304f
+                MapId.ROYAL_PLAZA to MapId.CAPITAL_INN -> 544f to 114f
+                MapId.CAPITAL_INN to MapId.ROYAL_PLAZA -> 320f to 464f
+                MapId.BACK_ALLEY to MapId.ROYAL_PLAZA -> 864f to 288f
+                MapId.BACK_ALLEY to MapId.SLUMS_DISTRICT -> 480f to 592f
+                MapId.SLUMS_DISTRICT to MapId.BACK_ALLEY -> 480f to 36f
+                MapId.SLUMS_DISTRICT to MapId.LOOT_CELLAR -> 544f to 420f
+                MapId.LOOT_CELLAR to MapId.SLUMS_DISTRICT -> 320f to 464f
+                MapId.FOREST_PATH to MapId.ROYAL_PLAZA -> 32f to 192f
+                MapId.FOREST_PATH to MapId.ROSWALL_COURTYARD -> 984f to 192f
+                MapId.ROSWALL_COURTYARD to MapId.FOREST_PATH -> 32f to 320f
+                else -> destX to destY
+            }
+            val px = p?.x ?: fallbackPos.first
+            val py = p?.y ?: fallbackPos.second
+            val portalLabel = when (nextMap) {
+                MapId.BACK_ALLEY -> "BACK ALLEY"
+                MapId.ROYAL_PLAZA -> "ROYAL PLAZA"
+                MapId.SLUMS_DISTRICT -> "SLUMS"
+                MapId.LOOT_CELLAR -> "LOOT HOUSE"
+                MapId.FOREST_PATH -> "FOREST TRAIL"
+                MapId.ROSWALL_COURTYARD -> "MANOR GATE"
+                MapId.CAPITAL_INN -> "SILVER INN"
+            }
+            return StoryGuidance(
+                step = step,
+                total = total,
+                chapterLabel = chapter,
+                objectiveText = objective,
+                targetMapId = currentMapId,
+                targetX = px,
+                targetY = py,
+                targetLabel = portalLabel,
+                targetNpcId = null,
+                targetPortalId = p?.id,
+                crossMapHint = "HEAD TO: ${p?.label?.uppercase() ?: portalLabel}"
+            )
+        }
+
+        if (epilogueDone) {
+            val (remM, remX, remY) = npcPos(NpcId.REM, MapId.ROSWALL_COURTYARD, 320f, 340f)
+            return routeTo(
+                step = 1,
+                total = 3,
+                chapter = "ACT II",
+                objective = "Speak to Rem, Ram & Beatrice at Roswaal Manor Courtyard.",
+                destMap = remM, destX = remX, destY = remY,
+                destLabel = "REM", destNpc = NpcId.REM
+            )
+        }
+
+        if (loop == 1) {
+            val step = currentLoop1StoryStep(worldFlags)
+            return when {
+                step == 0 -> {
+                    val (km, kx, ky) = npcPos(NpcId.KADOMON, MapId.ROYAL_PLAZA, 448f, 456f)
+                    routeTo(
+                        step = 0, total = 13, chapter = "CH.1",
+                        objective = "Talk to Kadomon at the Abble Stall to get your bearings.",
+                        destMap = km, destX = kx, destY = ky,
+                        destLabel = "KADOMON", destNpc = NpcId.KADOMON
+                    )
+                }
+                step in 1..2 -> routeTo(
+                    step = step.coerceAtLeast(1), total = 13, chapter = "CH.1",
+                    objective = "Explore the Back Alley west of the Plaza.",
+                    destMap = MapId.BACK_ALLEY, destX = 432f, destY = 296f,
+                    destLabel = "ALLEY THUGS"
+                )
+                step == 3 -> routeTo(
+                    step = 3, total = 13, chapter = "CH.1",
+                    objective = "Try to negotiate with Ton, Chin & Kan.",
+                    destMap = MapId.BACK_ALLEY, destX = 400f, destY = 296f,
+                    destLabel = "NEGOTIATE"
+                )
+                step == 4 -> routeTo(
+                    step = 4, total = 13, chapter = "CH.1",
+                    objective = "Defend yourself against the three Back Alley thugs!",
+                    destMap = MapId.BACK_ALLEY, destX = 380f, destY = 304f,
+                    destLabel = "DEFEND!"
+                )
+                step == 5 -> routeTo(
+                    step = 5, total = 13, chapter = "CH.1",
+                    objective = "Hold on — someone is arriving in the alley!",
+                    destMap = MapId.BACK_ALLEY, destX = 400f, destY = 296f,
+                    destLabel = "BACK ALLEY"
+                )
+                step in 6..9 -> {
+                    val (em, ex, ey) = npcPos(NpcId.EMILIA, MapId.BACK_ALLEY, 460f, 296f)
+                    routeTo(
+                        step = step, total = 13, chapter = "CH.1",
+                        objective = "Speak to the silver-haired girl who rescued you!",
+                        destMap = em, destX = ex, destY = ey,
+                        destLabel = silverName.uppercase(), destNpc = NpcId.EMILIA
+                    )
+                }
+                step == 10 -> {
+                    val clues = loop1ClueCount(worldFlags)
+                    val targetNpc = when {
+                        "clue_kadomon_felt" !in worldFlags -> NpcId.KADOMON
+                        "clue_plum_felt" !in worldFlags -> NpcId.PLUM
+                        else -> NpcId.MERCHANT
+                    }
+                    val (tm, tx, ty) = when (targetNpc) {
+                        NpcId.KADOMON -> npcPos(NpcId.KADOMON, MapId.ROYAL_PLAZA, 448f, 456f)
+                        NpcId.PLUM -> npcPos(NpcId.PLUM, MapId.ROYAL_PLAZA, 584f, 392f)
+                        else -> npcPos(NpcId.MERCHANT, MapId.ROYAL_PLAZA, 712f, 440f)
+                    }
+                    val who = when (targetNpc) {
+                        NpcId.KADOMON -> "Kadomon"
+                        NpcId.PLUM -> "Plum"
+                        else -> "the Merchant"
+                    }
+                    routeTo(
+                        step = 10, total = 13, chapter = "CH.1",
+                        objective = "Search Plaza with $silverName: ask $who about the thief ($clues/2 clues).",
+                        destMap = tm, destX = tx, destY = ty,
+                        destLabel = who.uppercase(), destNpc = targetNpc
+                    )
+                }
+                step == 11 -> routeTo(
+                    step = 11, total = 13, chapter = "CH.1",
+                    objective = "Felt is the thief! Travel through the Back Alley to the Slums.",
+                    destMap = MapId.SLUMS_DISTRICT, destX = 480f, destY = 250f,
+                    destLabel = "FIND FELT"
+                )
+                step == 12 -> {
+                    val (fm, fx, fy) = npcPos(NpcId.FELT, MapId.SLUMS_DISTRICT, 480f, 280f)
+                    routeTo(
+                        step = 12, total = 13, chapter = "CH.1",
+                        objective = "Cross the Slums canal bridge and confront Felt!",
+                        destMap = fm, destX = fx, destY = fy,
+                        destLabel = "FELT", destNpc = NpcId.FELT
+                    )
+                }
+                else -> routeTo(
+                    step = 13, total = 13, chapter = "CH.1",
+                    objective = "Enter Old Man Rom's Loot House to recover the insignia!",
+                    destMap = MapId.SLUMS_DISTRICT, destX = 544f, destY = 420f,
+                    destLabel = "LOOT HOUSE", destPortalId = "portal_slums_cellar"
+                )
+            }
+        }
+
+        if (loop == 2) {
+            return if (currentMapId == MapId.LOOT_CELLAR) {
+                routeTo(2, 4, "LOOP 2", "Negotiate with Old Man Rom using your Flip Phone!", MapId.LOOT_CELLAR, 320f, 196f, "ROM", destNpc = NpcId.ROM)
+            } else {
+                routeTo(1, 4, "LOOP 2", "Beat $silverName to the Slums Loot House and talk to Rom.", MapId.LOOT_CELLAR, 320f, 196f, "LOOT HOUSE")
+            }
+        }
+
+        if (loop == 3) {
+            return if ("emilia_offended_loop3" !in worldFlags) {
+                val (em, ex, ey) = npcPos(NpcId.EMILIA, MapId.ROYAL_PLAZA, 576f, 360f)
+                routeTo(1, 4, "LOOP 3", "Speak with $silverName in the Plaza (watch what you call her!).", em, ex, ey, silverName.uppercase(), destNpc = NpcId.EMILIA)
+            } else {
+                routeTo(2, 4, "LOOP 3", "Head toward the Slums Loot House before dusk falls.", MapId.LOOT_CELLAR, 320f, 196f, "LOOT HOUSE")
+            }
+        }
+
+        // Loop 4+: Final heroic loop!
+        return when {
+            "reinhard_recruited" !in worldFlags -> {
+                val (rm, rx, ry) = npcPos(NpcId.REINHARD, MapId.ROYAL_PLAZA, 176f, 296f)
+                routeTo(1, 4, "LOOP $loop", "Recruit Sword Saint Reinhard near the west plaza entrance!", rm, rx, ry, "REINHARD", destNpc = NpcId.REINHARD)
+            }
+            "emilia_allied_loop4" !in worldFlags -> {
+                val (em, ex, ey) = npcPos(NpcId.EMILIA, MapId.ROYAL_PLAZA, 576f, 360f)
+                routeTo(2, 4, "LOOP $loop", "Warn $silverName about Elsa in the Royal Plaza.", em, ex, ey, silverName.uppercase(), destNpc = NpcId.EMILIA)
+            }
+            currentMapId != MapId.LOOT_CELLAR -> routeTo(
+                3, 4, "LOOP $loop", "Enter Rom's Loot House and survive Elsa until Reinhard arrives!",
+                MapId.LOOT_CELLAR, 320f, 280f, "LOOT HOUSE"
+            )
+            else -> routeTo(
+                4, 4, "LOOP $loop", "Defeat or survive Elsa Granhiert in the Loot Cellar!",
+                MapId.LOOT_CELLAR, 320f, 280f, "ELSA BOSS"
+            )
+        }
+    }
 
     val allItems: Map<String, InventoryItem> = listOf(
         InventoryItem(
@@ -125,22 +447,22 @@ object NarrativeDatabase {
                 else -> "Fourth time's the charm! You understand Return by Death now. Seek help from the red-haired knight Reinhard near the Alley, reunite with $silverName, and survive Elsa in the Loot Cellar!"
             }
             val obj = when (loop) {
-                1 -> "Talk to Kadomon, then inspect the Back Alley."
-                2 -> "Go to the Slums Loot Cellar and speak to Old Man Rom & Felt."
+                1 -> "Talk to Kadomon at the Abble Stall to get your bearings."
+                2 -> "Go to the Slums Loot House and speak to Old Man Rom & Felt."
                 3 -> "Speak with $silverName in the Plaza or explore the Back Alley."
-                else -> "Recruit Reinhard's aid near the Back Alley, then confront Elsa at the Loot Cellar."
+                else -> "Recruit Reinhard's aid near the west plaza, then confront Elsa at the Loot House."
             }
             list.add(
                 QuestState(
                     id = "main_vol1",
-                    title = "Act I: The Returning World (Loop $loop)",
+                    title = if (loop == 1) "Chapter 1: Story Mode — The Stolen Insignia" else "Act I: The Returning World (Loop $loop)",
                     isMain = true,
                     description = mainDesc,
                     objectiveText = obj,
-                    loopHint = if (loop >= 2) "Persistent Knowledge: Loot Cellar is in the Slums District." else "",
+                    loopHint = if (loop >= 2) "Persistent Knowledge: Rom's Loot House is across the Slums canal." else "Follow the golden quest compass arrow and pulsing ! markers.",
                     status = QuestStatus.ACTIVE,
                     progress = 0,
-                    maxProgress = 4
+                    maxProgress = if (loop == 1) 13 else 4
                 )
             )
         } else {
@@ -288,15 +610,116 @@ object NarrativeDatabase {
             NpcId.RAM -> ramDialogue(worldFlags, memory)
             NpcId.BEATRICE -> beatriceDialogue(worldFlags, memory)
             NpcId.INNKEEPER -> innkeeperDialogue(worldFlags)
-            NpcId.MERCHANT -> merchantDialogue()
-            NpcId.GUARD -> guardDialogue(worldFlags, memory)
+            NpcId.MERCHANT -> merchantDialogue(loop, worldFlags)
+            NpcId.GUARD -> guardDialogue(loop, worldFlags, memory)
         }
     }
 
+    /** Beats 2, 3 & 4: Ton, Chin & Kan surround Subaru in the Back Alley and he tries to negotiate. */
+    fun buildAlleySurroundDialogue(): DialogueNode = DialogueNode(
+        id = "alley_surround_negotiate",
+        lines = listOf(
+            DialogueLine("Ton", NpcId.TON, emotion = "Smug", text = "Heheh... ain't you a clueless tourist? Walking straight down our side street wearing silk like that!"),
+            DialogueLine("Chin", NpcId.CHIN, emotion = "Greedy", text = "Look at his weird shoes and plastic pouch, boss. Bet he's got shiny copper—or even silver—tucked inside!"),
+            DialogueLine("Kan", NpcId.KAN, emotion = "Intimidating", text = "Hand over everything you've got, tracksuit. Nobody hears you scream back here."),
+            DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Nervous", text = "(They've got me totally surrounded! Think fast, Subaru—try to talk your way out before punches fly!)")
+        ),
+        choices = listOf(
+            DialogueChoice(
+                id = "neg_yen",
+                text = "Offer 10-yen Earth coins: 'Look, I'm totally broke!'",
+                nextNodeId = "alley_escalate_yen",
+                setWorldFlag = "story_step_3"
+            ),
+            DialogueChoice(
+                id = "neg_snacks",
+                text = "Offer corn soup chips from the convenience bag",
+                nextNodeId = "alley_escalate_snacks",
+                setWorldFlag = "story_step_3"
+            ),
+            DialogueChoice(
+                id = "neg_bluff",
+                text = "Bluff: 'Back off! My friend is a Royal Knight!'",
+                nextNodeId = "alley_escalate_bluff",
+                setWorldFlag = "story_step_3"
+            )
+        )
+    )
+
     private fun kadomonDialogue(loop: Int, worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
+        val step = currentLoop1StoryStep(worldFlags)
+        // Loop 1 strict gating: BEFORE Step 10 (haven't teamed up with Satella yet), Kadomon does NOT spoil Felt or the silver-haired girl!
+        if (loop == 1 && "epilogue_completed" !in memory.permanentFlags) {
+            if (step == 0) {
+                return DialogueNode(
+                    id = "kadomon_l1_intro",
+                    lines = listOf(
+                        DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Gruff", text = "Hey, kid! Don't just freeze in front of my fruit stand like a statue. You buying a fresh Red Abble or what?"),
+                        DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Amazed", text = "Whoa—Abbles?! Giant ground dragons pulling carriages?! I really got transported straight out of the convenience store into a fantasy capital!"),
+                        DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Amused", text = "Speak clearly, strange boy! If you're broke and just exploring Lugunica, stop blocking my stall and take a walk around the plaza—or check out the side street to the west.")
+                    ),
+                    onFinishWorldFlag = "story_step_1",
+                    choices = listOf(
+                        DialogueChoice(
+                            id = "kadomon_l1_explore",
+                            text = "Thanks! I'll go explore the side street to the west.",
+                            setWorldFlag = "kadomon_intro"
+                        ),
+                        DialogueChoice(
+                            id = "kadomon_l1_buy",
+                            text = "Browse Abble Stand Shop first",
+                            openShopId = "kadomon_stand",
+                            setWorldFlag = "kadomon_intro"
+                        )
+                    )
+                )
+            }
+            if (step in 1..9) {
+                return DialogueNode(
+                    id = "kadomon_l1_early",
+                    lines = listOf(
+                        DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Gruff", text = "Still wandering the capital? Twelve copper for a Red Abble. Watch yourself near the west Back Alley—rough crowd hangs around there.")
+                    ),
+                    choices = listOf(
+                        DialogueChoice(id = "kadomon_buy_e", text = "Browse Abble Stand Shop", openShopId = "kadomon_stand"),
+                        DialogueChoice(id = "kadomon_leave_e", text = "Head back toward the Back Alley")
+                    )
+                )
+            }
+            if (step == 10) {
+                val silverName = emiliaLabel(memory)
+                val alreadyAsked = "clue_kadomon_felt" in worldFlags
+                return DialogueNode(
+                    id = "kadomon_l1_search",
+                    lines = listOf(
+                        DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Surprised", text = if (alreadyAsked) "Like I said, the little blonde pickpocket bolted west toward the Back Alley and the Slums! Ask my daughter Plum or the apothecary if they caught her name!" else "Back again—and with a silver-haired companion? Need abbles, or did somebody swipe something from you?"),
+                        DialogueLine(silverName, NpcId.EMILIA, emotion = "Urgent", text = "Excuse me, sir! Have you seen a short blonde girl running past here carrying a shiny red-and-gold insignia?")
+                    ),
+                    choices = listOf(
+                        DialogueChoice(
+                            id = "kadomon_ask_thief",
+                            text = "Ask Kadomon where the blonde thief ran!",
+                            nextNodeId = "kadomon_thief_clue",
+                            setWorldFlag = "clue_kadomon_felt"
+                        ),
+                        DialogueChoice(id = "kadomon_buy_s", text = "Browse Abble Stand Shop", openShopId = "kadomon_stand")
+                    )
+                )
+            }
+            return DialogueNode(
+                id = "kadomon_l1_post_clue",
+                lines = listOf(
+                    DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Serious", text = "So that little speedster Felt lives down in the Slums, huh? Go west through the Back Alley and across the canal bridge. Stay safe, kid!")
+                ),
+                choices = listOf(
+                    DialogueChoice(id = "kadomon_buy_p", text = "Stock up on Abbles & Salves", openShopId = "kadomon_stand"),
+                    DialogueChoice(id = "kadomon_leave_p", text = "We'll bring the insignia back!")
+                )
+            )
+        }
+
+        // Loop 2+ & Post-Epilogue dialogue (retains Return by Death dramatic memory!)
         val greeting = when {
-            loop == 1 && "kadomon_intro" !in worldFlags ->
-                "Hey, man, don't just stare off into space like that! You want an abble or what?"
             loop == 2 ->
                 "Whoa, easy there! You look like you just saw a ghost! You want an abble, kid?"
             loop >= 3 ->
@@ -312,7 +735,7 @@ object NarrativeDatabase {
                     "Subaru Natsuki",
                     isSubaruSpeaking = true,
                     emotion = "Determined",
-                    text = if (loop >= 2) "(Right back in front of the fruit stand... My wounds are completely gone. Return by Death really rewound everything!)" else "Wait—you mean apple? And hold on... are those giant lizards pulling carriages?! I actually got summoned to another world!"
+                    text = "(Right back in front of the fruit stand... My wounds are completely gone. Return by Death really rewound everything!)"
                 )
             ),
             choices = listOf(
@@ -344,6 +767,38 @@ object NarrativeDatabase {
     }
 
     private fun plumDialogue(loop: Int, worldFlags: Set<String>): DialogueNode {
+        val step = currentLoop1StoryStep(worldFlags)
+        // At Step 10 during the search, Plum reveals the thief's name: Felt!
+        if (loop == 1 && step == 10 && "clue_plum_felt" !in worldFlags) {
+            return if ("plum_reunited" in worldFlags) {
+                DialogueNode(
+                    id = "plum_clue_felt",
+                    lines = listOf(
+                        DialogueLine("Plum Risch", NpcId.PLUM, emotion = "Excited", text = "Oh! Big brother and the pretty silver-haired lady! Are you looking for the shiny red jewel badge?"),
+                        DialogueLine("Plum Risch", NpcId.PLUM, emotion = "Happy", text = "I saw a fast blonde big sister run past the fountain holding it! The merchant shouted her name—'FELT'! She ran down toward the Slums!")
+                    ),
+                    onFinishWorldFlag = "clue_plum_felt"
+                )
+            } else {
+                DialogueNode(
+                    id = "plum_lost_with_clue",
+                    lines = listOf(
+                        DialogueLine("Plum Risch", NpcId.PLUM, emotion = "Teary", text = "Sniff... I let go of Papa's hand when a fast blonde big sister named Felt bumped past me holding a shiny red jewel badge!"),
+                        DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Gentle", text = "Whoa—hold on, first let's get you safely back to your dad Kadomon's Abble stand! And thanks for that huge clue!")
+                    ),
+                    onFinishWorldFlag = "clue_plum_felt",
+                    choices = listOf(
+                        DialogueChoice(
+                            id = "plum_reassure_clue",
+                            text = "Point Plum to Kadomon's stand & thank her for the tip!",
+                            affinityDelta = 15,
+                            setWorldFlag = "plum_reunited",
+                            giveItemId = "abble_fruit"
+                        )
+                    )
+                )
+            }
+        }
         if ("plum_reunited" in worldFlags) {
             return DialogueNode(
                 id = "plum_happy",
@@ -430,27 +885,43 @@ object NarrativeDatabase {
             )
         }
 
+        // Loop 1 Beats 7, 8 & 9: Subaru meets Emilia ('Satella'), learns about the stolen insignia, offers to help!
         if ("alley_rescued" !in worldFlags && loop == 1) {
             return DialogueNode(
-                id = "emilia_loop1_alley",
+                id = "emilia_loop1_meet",
                 lines = listOf(
-                    DialogueLine(speaker, NpcId.EMILIA, emotion = "Urgent", text = "Hold it right there! Give back what you took—wait, are you being cornered by those thugs?!"),
-                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Awed", text = "Silver hair... amethyst eyes... A silver-haired half-elf hero straight out of a fantasy!"),
-                    DialogueLine(speaker, NpcId.EMILIA, emotion = "Wary", text = "If you want to know my name... it's Satella. Now stay back while Puck freezes these cobblestones!")
+                    DialogueLine(speaker, NpcId.EMILIA, emotion = "Concerned", text = "Are you alright? Those bruises look nasty—hold still, Puck and I healed the worst of your cuts."),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Awed", text = "Silver hair... amethyst eyes... You saved my life! I'm Subaru Natsuki—clueless, broke, and totally indebted to you! May I ask your name?"),
+                    DialogueLine(speaker, NpcId.EMILIA, emotion = "Wary", text = "...My name is Satella. I really shouldn't linger here—I'm in the middle of searching for something desperately important.")
                 ),
-                onFinishWorldFlag = "alley_rescued",
-                onFinishUnlockCharacter = PlayableCharacterId.EMILIA,
-                onFinishStartQuest = "quest_find_badge",
+                onFinishWorldFlag = "story_step_7",
                 choices = listOf(
                     DialogueChoice(
-                        id = "e_l1_help",
-                        text = "Promise to help Satella recover her stolen Dragon Badge!",
-                        nextNodeId = "emilia_l1_thanks",
-                        affinityDelta = 12,
-                        setWorldFlag = "emilia_companion_l1",
-                        giveItemId = "emilia_light_crystal"
+                        id = "e_l1_ask_problem",
+                        text = "Ask what she's searching for",
+                        nextNodeId = "emilia_l1_reveal_problem",
+                        affinityDelta = 6,
+                        setWorldFlag = "story_step_7"
                     )
                 )
+            )
+        }
+
+        if (loop == 1) {
+            val step = currentLoop1StoryStep(worldFlags)
+            val line = when {
+                step == 10 -> "Let's walk back into the Royal Plaza together and ask Kadomon, Plum, or the vendors if anyone spotted the thief!"
+                step == 11 -> "A young blonde girl named Felt took my insignia toward the Slums... Hurry back through the Back Alley south exit!"
+                step == 12 -> "We're in the Slums District now. Cross the canal bridge—Felt can't have gotten far!"
+                else -> "Felt ducked straight toward Old Man Rom's Loot House! Let's stay close and head inside!"
+            }
+            return DialogueNode(
+                id = "emilia_l1_companion",
+                lines = listOf(
+                    DialogueLine(speaker, NpcId.EMILIA, emotion = "Focused", text = line),
+                    DialogueLine("Puck", NpcId.PUCK, emotion = "Cheery", text = "Follow the golden quest compass, Subaru! We're right behind you.")
+                ),
+                onFinishUnlockCharacter = PlayableCharacterId.EMILIA
             )
         }
 
@@ -475,6 +946,28 @@ object NarrativeDatabase {
     }
 
     private fun feltDialogue(loop: Int, worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
+        val silverName = emiliaLabel(memory)
+        if (loop == 1 && "epilogue_completed" !in memory.permanentFlags) {
+            val step = currentLoop1StoryStep(worldFlags)
+            if (step < 11) {
+                return DialogueNode(
+                    id = "felt_l1_early",
+                    lines = listOf(
+                        DialogueLine("Felt", NpcId.FELT, emotion = "Cocky", text = "Huh? Beat it, tourist! I'm busy and I don't talk to outsiders.")
+                    )
+                )
+            }
+            return DialogueNode(
+                id = "felt_l1_tracked",
+                lines = listOf(
+                    DialogueLine("Felt", NpcId.FELT, emotion = "Shocked", text = "Tch—how'd the silver-haired noble lady and a weird tracksuit guy track me all the way across the canal?!"),
+                    DialogueLine(silverName, NpcId.EMILIA, emotion = "Urgent", text = "You're Felt, aren't you? Please give back my Dragon Insignia! You don't realize how vital it is!"),
+                    DialogueLine("Felt", NpcId.FELT, emotion = "Defiant", text = "Finder's keepers! My buyer's already offering a fortune at Old Man Rom's Loot House! Try catching me if you dare!"),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Determined", text = "Wait—Felt!! She sprinted straight for Old Man Rom's Loot House south-east of the canal! Come on, $silverName!")
+                ),
+                onFinishWorldFlag = "story_step_13"
+            )
+        }
         if (loop == 2 && "met_rom_loop2" in worldFlags) {
             return DialogueNode(
                 id = "felt_loop2",
@@ -560,19 +1053,41 @@ object NarrativeDatabase {
     }
 
     private fun reinhardDialogue(loop: Int, worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
+        // Strict Loop 1 gating: Subaru hasn't met Elsa or died yet, so NEVER reference Bowel Hunter or thugs prematurely!
+        if (loop == 1 && "epilogue_completed" !in memory.permanentFlags) {
+            val step = currentLoop1StoryStep(worldFlags)
+            if (step < 6) {
+                return DialogueNode(
+                    id = "reinhard_l1_patrol",
+                    lines = listOf(
+                        DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Warm", text = "Good day, traveler. Fine weather in the Royal Capital, isn't it? I'm simply enjoying my day off."),
+                        DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Calm", text = "Your garments are quite unusual—if you're new to Lugunica, be cautious near the shadowed Back Alley to the west.")
+                    ),
+                    onFinishMemoryFlag = "met_reinhard"
+                )
+            }
+            return DialogueNode(
+                id = "reinhard_l1_help",
+                lines = listOf(
+                    DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Warm", text = "Searching for a stolen keepsake with your silver-haired friend? Good luck—people around the fruit stand and apothecary notice everything passing through the square."),
+                    DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Noble", text = "Should trouble ever spill out of the Slums district, call out loudly. A knight never truly rests on his day off.")
+                ),
+                onFinishMemoryFlag = "met_reinhard"
+            )
+        }
         if ("reinhard_recruited" in worldFlags) {
             return DialogueNode(
                 id = "reinhard_waiting",
                 lines = listOf(
-                    DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Noble", text = "Remember, Subaru—if you face danger in the Slums Loot Cellar, cry out or send someone toward the main street. I will be there.")
+                    DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Noble", text = "Remember, Subaru—if you face danger in the Slums Loot House, cry out or send someone toward the main street. I will be there.")
                 )
             )
         }
         return DialogueNode(
             id = "reinhard_intro",
             lines = listOf(
-                DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Calm", text = "You handled yourself bravely against those alley thugs, my friend. Are you alright?"),
-                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Urgent", text = "Reinhard! Listen—you're a Royal Knight, right?! There's an assassin called the Bowel Hunter heading to the Slums Loot Cellar tonight!"),
+                DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Calm", text = "You have a remarkably intense gaze, my friend. Is something troubling you in the capital today?"),
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Urgent", text = "Reinhard! Listen—you're a Royal Knight, right?! There's an assassin called the Bowel Hunter heading to the Slums Loot House tonight!"),
                 DialogueLine("Reinhard van Astrea", NpcId.REINHARD, emotion = "Serious", text = "Today happens to be my day off... yet I cannot ignore a citizen in peril. If someone calls for me near the Slums, I will come immediately. My word as Reinhard van Astrea.")
             ),
             onFinishWorldFlag = "reinhard_recruited",
@@ -580,7 +1095,7 @@ object NarrativeDatabase {
             choices = listOf(
                 DialogueChoice(
                     id = "reinhard_vow",
-                    text = "Thank Reinhard and rush to the Loot Cellar!",
+                    text = "Thank Reinhard and rush to the Loot House!",
                     affinityDelta = 15,
                     advanceQuestId = "main_vol1"
                 )
@@ -711,24 +1226,50 @@ object NarrativeDatabase {
         )
     }
 
-    private fun merchantDialogue(): DialogueNode {
+    private fun merchantDialogue(loop: Int, worldFlags: Set<String>): DialogueNode {
+        val step = currentLoop1StoryStep(worldFlags)
+        val canAskClue = loop == 1 && step == 10 && "clue_merchant_felt" !in worldFlags
+        val choices = buildList {
+            if (canAskClue) {
+                add(
+                    DialogueChoice(
+                        id = "merchant_ask_thief",
+                        text = "Ask if he saw a thief with a red-and-gold badge",
+                        nextNodeId = "merchant_thief_clue",
+                        setWorldFlag = "clue_merchant_felt"
+                    )
+                )
+            }
+            add(
+                DialogueChoice(
+                    id = "merchant_open",
+                    text = "Open Apothecary Shop",
+                    openShopId = "bazaar_apothecary"
+                )
+            )
+            add(DialogueChoice(id = "merchant_bye", text = "Maybe later"))
+        }
         return DialogueNode(
             id = "merchant_main",
             lines = listOf(
                 DialogueLine("Bazaar Merchant", NpcId.MERCHANT, emotion = "Cheerful", text = "Finest healing salves, mana crystals, and sturdy oak clubs in the Royal Capital!")
             ),
-            choices = listOf(
-                DialogueChoice(
-                    id = "merchant_open",
-                    text = "Open Apothecary Shop",
-                    openShopId = "bazaar_apothecary"
-                ),
-                DialogueChoice(id = "merchant_bye", text = "Maybe later")
-            )
+            choices = choices
         )
     }
 
-    private fun guardDialogue(worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
+    private fun guardDialogue(loop: Int, worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
+        val step = currentLoop1StoryStep(worldFlags)
+        if (loop == 1 && step == 10 && "clue_guard_felt" !in worldFlags) {
+            return DialogueNode(
+                id = "guard_l1_clue",
+                lines = listOf(
+                    DialogueLine("Royal Guard", NpcId.GUARD, emotion = "Stern", text = "A stolen royal insignia? Wait—that nimble blonde street rat, Felt, slipped past the plaza minutes ago heading west into the Slums!"),
+                    DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Determined", text = "Felt from the Slums! Thanks, officer!")
+                ),
+                onFinishWorldFlag = "clue_guard_felt"
+            )
+        }
         val text = if ("epilogue_completed" in memory.permanentFlags) {
             "Road east through the Forest Trail to Lord Roswaal's Domain is open! Watch out for Wolgarm mabeasts off the path."
         } else {
@@ -743,6 +1284,78 @@ object NarrativeDatabase {
     }
 
     fun getFollowUpNode(nodeId: String, loop: Int): DialogueNode? = when (nodeId) {
+        "alley_escalate_yen" -> DialogueNode(
+            id = "alley_escalate_yen",
+            lines = listOf(
+                DialogueLine("Ton", NpcId.TON, emotion = "Angry", text = "What kind of fake stamped bronze junk is this?! You mocking us, brat?!"),
+                DialogueLine("Kan", NpcId.KAN, emotion = "Furious", text = "Enough talking! Beat him down and check his coat ourselves!"),
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Defiant", text = "W-whoa, negotiation failed! Fine—bring it on, I'll defend myself!")
+            ),
+            onFinishWorldFlag = "thugs_escalated"
+        )
+        "alley_escalate_snacks" -> DialogueNode(
+            id = "alley_escalate_snacks",
+            lines = listOf(
+                DialogueLine("Chin", NpcId.CHIN, emotion = "Angry", text = "Crinkly mystery bags?! Quit wasting our time with cheap street food!"),
+                DialogueLine("Ton", NpcId.TON, emotion = "Smug", text = "Teach this clown some manners, boys!"),
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Defiant", text = "Nobody disrespects corn soup chips! Put 'em up!")
+            ),
+            onFinishWorldFlag = "thugs_escalated"
+        )
+        "alley_escalate_bluff" -> DialogueNode(
+            id = "alley_escalate_bluff",
+            lines = listOf(
+                DialogueLine("Ton", NpcId.TON, emotion = "Laughing", text = "Bwahaha! A guy in pyjamas knows a Royal Knight? Nobody's walking down this alley!"),
+                DialogueLine("Kan", NpcId.KAN, emotion = "Furious", text = "Shut him up before he actually yells!"),
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Defiant", text = "Crap, my bluff tanked! Gotta hold them off!")
+            ),
+            onFinishWorldFlag = "thugs_escalated"
+        )
+        "emilia_l1_reveal_problem" -> DialogueNode(
+            id = "emilia_l1_reveal_problem",
+            lines = listOf(
+                DialogueLine("Satella", NpcId.EMILIA, emotion = "Troubled", text = "Earlier today, a nimble thief bumped right into me in the market and stole my insignia—a jeweled dragon badge."),
+                DialogueLine("Satella", NpcId.EMILIA, emotion = "Serious", text = "It isn't just gold... Without it before nightfall, I lose everything I've worked toward. I have to find it myself."),
+                DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Determined", text = "(She stopped to save a total stranger even while panicked about something so precious... No way I'm letting her search alone!)")
+            ),
+            onFinishWorldFlag = "story_step_8",
+            choices = listOf(
+                DialogueChoice(
+                    id = "e_l1_offer_help",
+                    text = "Offer to help Satella find her stolen insignia!",
+                    nextNodeId = "emilia_l1_thanks",
+                    affinityDelta = 15,
+                    setWorldFlag = "emilia_companion_l1",
+                    giveItemId = "emilia_light_crystal",
+                    unlockCharacter = PlayableCharacterId.EMILIA,
+                    startQuestId = "quest_find_badge"
+                )
+            )
+        )
+        "emilia_l1_thanks" -> DialogueNode(
+            id = "emilia_l1_thanks",
+            lines = listOf(
+                DialogueLine("Satella", NpcId.EMILIA, emotion = "Warm", text = "You really mean that? You're a strangely kind person, Subaru... Here, take this White Lagmite Crystal so we won't lose our way."),
+                DialogueLine("Puck", NpcId.PUCK, emotion = "Happy", text = "Two sets of eyes beat one! Let's head back into the Royal Plaza and question Kadomon and the locals for leads on the thief!")
+            ),
+            onFinishWorldFlag = "alley_rescued",
+            onFinishUnlockCharacter = PlayableCharacterId.EMILIA
+        )
+        "kadomon_thief_clue" -> DialogueNode(
+            id = "kadomon_thief_clue",
+            lines = listOf(
+                DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Thinking", text = "A fast little blonde girl? Yeah, saw her bolt straight past my stand clutching something bright red! Everyone in the Slums knows a wind-footed thief named Felt."),
+                DialogueLine("Kadomon Risch", NpcId.KADOMON, emotion = "Serious", text = "She headed west toward the Back Alley and the canal. Double-check with my daughter Plum or the apothecary to confirm which way she went!")
+            ),
+            onFinishWorldFlag = "clue_kadomon_felt"
+        )
+        "merchant_thief_clue" -> DialogueNode(
+            id = "merchant_thief_clue",
+            lines = listOf(
+                DialogueLine("Bazaar Merchant", NpcId.MERCHANT, emotion = "Annoyed", text = "That blonde menace FELT?! She nearly knocked over my salve shelves sprinting toward the Back Alley with a sparkling royal badge! Try checking the Slums district!")
+            ),
+            onFinishWorldFlag = "clue_merchant_felt"
+        )
         "kadomon_silver_reply" -> DialogueNode(
             id = "kadomon_silver_reply",
             lines = listOf(
@@ -765,12 +1378,6 @@ object NarrativeDatabase {
             id = "emilia_l3_apology_reply",
             lines = listOf(
                 DialogueLine("Satella", NpcId.EMILIA, emotion = "Softening", text = "...You're strange, apologizing so earnestly. Very well. Keep your distance, and don't call me that name again.")
-            )
-        )
-        "emilia_l1_thanks" -> DialogueNode(
-            id = "emilia_l1_thanks",
-            lines = listOf(
-                DialogueLine("Satella", NpcId.EMILIA, emotion = "Warm", text = "Here, take this White Lagmite Crystal. Keep it lit in dark alleys. Let's check the Slums District for the Loot Cellar!")
             )
         )
         "elsa_loop2_ambush" -> DialogueNode(

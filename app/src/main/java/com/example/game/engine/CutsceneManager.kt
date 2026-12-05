@@ -118,35 +118,101 @@ class CutsceneManager {
             onFinishToast = "Welcome to Lugunica! Move with the stick and talk to Kadomon."
         )
 
+        /** Beats 1 & 2: Subaru encounters Ton, Chin & Kan in the Back Alley and gets surrounded. */
+        fun buildThugsSurroundCutscene(): CutsceneSequence = CutsceneSequence(
+            id = "story_thugs_surround",
+            slides = listOf(
+                CutsceneSlide(
+                    title = "BACK ALLEY AMBUSH — STEP 2/13",
+                    speaker = "TON, CHIN & KAN",
+                    caption = "Well, well... look at that strange black-and-orange getup, boys! He's totally lost in the capital. Step right inside—let's see what you've got in those pockets!",
+                    visualKind = CutsceneVisualKind.THUGS_SURROUND,
+                    showFlashOnEnter = true,
+                    sfxBurst = "CORNERED!!",
+                    isSubaru = false
+                ),
+                CutsceneSlide(
+                    title = "SURROUNDED! — STEP 3/13",
+                    speaker = "SUBARU NATSUKI",
+                    caption = "Gah—three of 'em blocking both exits! Stay cool, Subaru... I'm broke in Lugunica currency, maybe I can talk my way out of this!",
+                    visualKind = CutsceneVisualKind.THUGS_SURROUND,
+                    sfxBurst = "GULP...",
+                    isSubaru = true
+                )
+            ),
+            onFinishWorldFlag = "story_step_2",
+            onFinishChainAction = "OPEN_ALLEY_NEGOTIATE"
+        )
+
+        /** Beat 5: The three thugs overpower Subaru and leave him bruised in the alley. */
+        fun buildSubaruBeatenCutscene(): CutsceneSequence = CutsceneSequence(
+            id = "story_subaru_beaten",
+            slides = listOf(
+                CutsceneSlide(
+                    title = "OVERPOWERED — STEP 5/13",
+                    speaker = "SUBARU NATSUKI",
+                    caption = "Ugh—!! Three against one isn't fair... My ribs feel cracked, my convenience store snacks are everywhere... Damn it, is this really how my fantasy adventure ends?!",
+                    visualKind = CutsceneVisualKind.SUBARU_BEATEN,
+                    showFlashOnEnter = true,
+                    sfxBurst = "THUD!!",
+                    isSubaru = true
+                )
+            ),
+            onFinishWorldFlag = "story_step_5",
+            onFinishChainAction = "PLAY_EMILIA_RESCUE"
+        )
+
+        /** Beat 6: Silver-haired half-elf & Puck arrive and scatter the thugs with radiant ice magic. */
         fun buildAlleyRescueCutscene(emiliaKnown: Boolean): CutsceneSequence = CutsceneSequence(
             id = "alley_spirit_rescue",
             slides = listOf(
                 CutsceneSlide(
-                    title = "BACK ALLEY ICE BURST",
+                    title = "SILVER SPIRIT ARRIVES — STEP 6/13",
                     speaker = if (emiliaKnown) "EMILIA" else "SATELLA",
-                    caption = "Hold right there! Pick on someone your own size—Puck, freeze the alley cobblestones!",
-                    visualKind = CutsceneVisualKind.ALLEY_RESCUE,
-                    isComicPage = true,
+                    caption = "Stop right there! Three grown men ganging up on an injured stranger—how shameful! Puck, drive them back!",
+                    visualKind = CutsceneVisualKind.EMILIA_RESCUE,
                     showFlashOnEnter = true,
+                    sfxBurst = "FREEZE!!",
+                    portraitNpc = NpcId.EMILIA
+                ),
+                CutsceneSlide(
+                    title = "THUGS SCATTERED! — STEP 6/13",
+                    speaker = "PUCK",
+                    caption = "Ice shards coming right up! Better run along, boys, before Lia gets genuinely upset!",
+                    visualKind = CutsceneVisualKind.EMILIA_RESCUE,
                     sfxBurst = "SHATTER!!",
-                    portraitNpc = NpcId.EMILIA,
-                    comicPanels = listOf(
-                        ComicPanelItem(
-                            visualKind = CutsceneVisualKind.ALLEY_RESCUE,
-                            sfxBurst = "FREEZE!!",
-                            borderHex = 0xFF7BE3FF,
-                            portraitNpc = NpcId.EMILIA
-                        ),
-                        ComicPanelItem(
-                            visualKind = CutsceneVisualKind.PLAZA_ARRIVAL,
-                            sfxBurst = "SAVED!!",
-                            borderHex = 0xFFF57C2A,
-                            isSubaru = true
-                        )
-                    )
+                    portraitNpc = NpcId.PUCK
                 )
             ),
-            onFinishToast = "Silver Spirit Arts & Party Mechanics unlocked!"
+            onFinishWorldFlag = "story_step_6",
+            onFinishChainAction = "SPAWN_EMILIA_ALLEY",
+            onFinishToast = "The thugs fled! Speak to the silver-haired girl who rescued you."
+        )
+
+        /** Beat 13: Subaru & Emilia arrive outside Old Man Rom's Loot House at dusk chasing Felt. */
+        fun buildLootHouseApproachCutscene(emiliaKnown: Boolean): CutsceneSequence = CutsceneSequence(
+            id = "story_loot_house_approach",
+            slides = listOf(
+                CutsceneSlide(
+                    title = "ROM'S LOOT HOUSE — STEP 13/13",
+                    speaker = if (emiliaKnown) "EMILIA" else "SATELLA",
+                    caption = "That's her—Felt! She's carrying my Dragon Insignia into that weathered cabin... Wait, Puck is silent, and the air around the cellar feels strangely cold.",
+                    visualKind = CutsceneVisualKind.LOOT_HOUSE_APPROACH,
+                    showFlashOnEnter = true,
+                    sfxBurst = "CREAK...",
+                    portraitNpc = NpcId.EMILIA
+                ),
+                CutsceneSlide(
+                    title = "INTO THE SHADOWS — STEP 13/13",
+                    speaker = "SUBARU NATSUKI",
+                    caption = "Stay right behind me! We traced Felt all the way here—let's step inside Old Man Rom's Loot House and get your insignia back!",
+                    visualKind = CutsceneVisualKind.LOOT_HOUSE_APPROACH,
+                    sfxBurst = "STEP IN!",
+                    isSubaru = true
+                )
+            ),
+            onFinishWorldFlag = "loot_house_cutscene_seen",
+            onFinishChainAction = "ENTER_LOOT_CELLAR"
         )
 
         fun buildManorArrivalCutscene(): CutsceneSequence = CutsceneSequence(

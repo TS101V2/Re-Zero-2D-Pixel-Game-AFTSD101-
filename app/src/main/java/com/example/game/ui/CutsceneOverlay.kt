@@ -235,6 +235,10 @@ fun CutsceneOverlay(
             val flashColor = when (slide.visualKind) {
                 CutsceneVisualKind.KONBINI_FORESHADOW -> Color(0xFF4A0E5C)
                 CutsceneVisualKind.KONBINI_WARP -> Color(0xFFD8B8FF)
+                CutsceneVisualKind.THUGS_SURROUND -> Color(0xFFFFB74D)
+                CutsceneVisualKind.SUBARU_BEATEN -> Color(0xFFB71C1C)
+                CutsceneVisualKind.EMILIA_RESCUE -> Color(0xFF7BE3FF)
+                CutsceneVisualKind.LOOT_HOUSE_APPROACH -> Color(0xFF3E1866)
                 else -> Color.White
             }
             Box(
@@ -338,7 +342,11 @@ private fun drawableForVisual(kind: CutsceneVisualKind): Int = when (kind) {
     CutsceneVisualKind.TRUCK_IMPACT -> R.drawable.img_cutscene_truck_impact_1796396969669
     CutsceneVisualKind.COMIC_AFTER_HIT -> R.drawable.img_cutscene_comic_panic_1796396971487
     CutsceneVisualKind.PLAZA_ARRIVAL -> R.drawable.img_cutscene_plaza_arrival_1796396970533
-    CutsceneVisualKind.ALLEY_RESCUE,
+    CutsceneVisualKind.THUGS_SURROUND -> R.drawable.img_cutscene_thugs_surround_1796465132150
+    CutsceneVisualKind.SUBARU_BEATEN -> R.drawable.img_cutscene_subaru_beaten_1796465135221
+    CutsceneVisualKind.EMILIA_RESCUE,
+    CutsceneVisualKind.ALLEY_RESCUE -> R.drawable.img_cutscene_emilia_rescue_1796465136639
+    CutsceneVisualKind.LOOT_HOUSE_APPROACH -> R.drawable.img_cutscene_loot_house_1796465137309
     CutsceneVisualKind.MANOR_ARRIVAL,
     CutsceneVisualKind.NAME_REVEAL -> R.drawable.img_hero_banner
 }

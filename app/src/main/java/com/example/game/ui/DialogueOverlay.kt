@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.graphics.PixelArtSprites
+import com.example.game.graphics.SpriteImageLoader
 import com.example.game.model.ActiveDialogueState
 import com.example.game.model.DialogueChoice
 import com.example.game.model.NpcId
@@ -281,13 +282,26 @@ private fun CharacterBustPortrait(
     ) {
         Box(modifier = Modifier.size(114.dp, 124.dp), contentAlignment = Alignment.BottomCenter) {
             if (highResDrawable != null) {
-                Image(
-                    painter = painterResource(id = highResDrawable),
-                    contentDescription = npcId?.effectiveDisplayName(emiliaNameKnown) ?: "Subaru Natsuki",
-                    modifier = Modifier.size(width = 114.dp, height = 124.dp),
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter
-                )
+                val cleanPortrait = remember(highResDrawable) {
+                    SpriteImageLoader.getCleanPortrait(highResDrawable)
+                }
+                if (cleanPortrait != null) {
+                    Image(
+                        bitmap = cleanPortrait,
+                        contentDescription = npcId?.effectiveDisplayName(emiliaNameKnown) ?: "Subaru Natsuki",
+                        modifier = Modifier.size(width = 114.dp, height = 124.dp),
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = highResDrawable),
+                        contentDescription = npcId?.effectiveDisplayName(emiliaNameKnown) ?: "Subaru Natsuki",
+                        modifier = Modifier.size(width = 114.dp, height = 124.dp),
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter
+                    )
+                }
             } else {
                 val spritePortrait = remember(npcId) { npcId?.let { PixelArtSprites.getNpcSpriteImage(it) } }
                 if (spritePortrait != null) {

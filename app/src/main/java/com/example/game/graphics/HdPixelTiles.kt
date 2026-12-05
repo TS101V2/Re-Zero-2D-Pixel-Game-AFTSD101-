@@ -267,6 +267,15 @@ object HdPixelTiles {
             PropType.SAVE_CRYSTAL -> renderSaveCrystal64(animFrame)
             PropType.CAMPFIRE, PropType.TORCH -> renderFire64(animFrame)
             PropType.NOTICE_BOARD, PropType.SIGNPOST -> renderSignpost64(type == PropType.NOTICE_BOARD)
+            PropType.GARDEN_FLOWER -> renderGardenFlower64()
+            PropType.WOOD_TABLE -> renderWoodTable64()
+            PropType.BOOKSHELF -> renderBookshelf64()
+            PropType.RUG_CARPET -> renderRugCarpet64()
+            PropType.BUSH_CLUSTER -> renderBushCluster64()
+            PropType.ROCK_MOSS -> renderRockMoss64()
+            PropType.WOOD_FENCE -> renderWoodFence64()
+            PropType.CLOTHESLINE -> renderClothesline64()
+            PropType.MUSHROOM_LOG -> renderMushroomLog64()
             else -> PixelBuffer(64, 64).toBitmap()
         }
     }
@@ -631,6 +640,171 @@ object HdPixelTiles {
         } else {
             pb.roundedStone(15, 17, 34, 16, 0xFF7D4E2B.toInt(), 0xFFA66C41.toInt(), 0xFF4F2F19.toInt(), INK)
             pb.rect(19, 24, 24, 3, 0xFFE8D8B9.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderGardenFlower64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 48f, 24f, 10f, 0x440D1F10)
+        // Low stone planter rim & rich dark soil
+        pb.roundedStone(8, 36, 48, 16, 0xFF7D747E.toInt(), 0xFFA89EA6.toInt(), 0xFF524A57.toInt(), INK)
+        pb.ellipse(32f, 38f, 20f, 6f, 0xFF472F1F.toInt())
+        // Layered lush foliage mounds
+        pb.leafCluster(19f, 32f, 10f, 0xFF194220.toInt(), 0xFF2D6E35.toInt(), 0xFF4BA150.toInt(), 0xFF7AD477.toInt())
+        pb.leafCluster(45f, 32f, 10f, 0xFF194220.toInt(), 0xFF2D6E35.toInt(), 0xFF4BA150.toInt(), 0xFF7AD477.toInt())
+        pb.leafCluster(32f, 29f, 11f, 0xFF194220.toInt(), 0xFF2D6E35.toInt(), 0xFF4BA150.toInt(), 0xFF7AD477.toInt())
+        // Bright floral blossoms (roses, marigolds, lavender)
+        val blooms = listOf(
+            Triple(16f, 27f, 0xFFFF6B8B.toInt()),
+            Triple(26f, 22f, 0xFFFFD166.toInt()),
+            Triple(36f, 24f, 0xFFFF82B2.toInt()),
+            Triple(47f, 27f, 0xFFB388FF.toInt()),
+            Triple(23f, 34f, 0xFFFFF0A8.toInt()),
+            Triple(41f, 33f, 0xFFFF5C77.toInt()),
+            Triple(32f, 30f, 0xFFFFFFFF.toInt())
+        )
+        for ((bx, by, col) in blooms) {
+            pb.ellipseShaded(bx, by, 4f, 3.5f, col, 0xFFFFFFFF.toInt(), 0xFF6B2D42.toInt(), INK)
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderWoodTable64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 52f, 24f, 7f, 0x5508060E)
+        // Four oak legs & cross stretcher
+        pb.rect(10, 34, 6, 18, 0xFF4A2B16.toInt())
+        pb.rect(48, 34, 6, 18, 0xFF4A2B16.toInt())
+        pb.rect(15, 42, 34, 4, 0xFF3A2110.toInt())
+        // Thick plank tabletop
+        pb.roundedStone(6, 18, 52, 18, 0xFF8C5832.toInt(), 0xFFB87C4D.toInt(), 0xFF5C361C.toInt(), INK)
+        pb.rect(8, 24, 48, 1, 0xFF543018.toInt())
+        pb.rect(8, 29, 48, 1, 0xFF543018.toInt())
+        // Cozy mug + melted tallow candle on table
+        pb.roundedStone(18, 15, 8, 9, 0xFFB08968.toInt(), 0xFFDDB892.toInt(), 0xFF6F4E37.toInt(), INK)
+        pb.rect(39, 13, 4, 8, 0xFFF5ECD7.toInt())
+        pb.ellipse(41f, 11f, 2.5f, 3.2f, 0xFFFFD166.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderBookshelf64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.rect(8, 54, 48, 7, 0x5508060E)
+        // Tall dark-oak bookcase frame
+        pb.roundedStone(8, 6, 48, 50, 0xFF5E3A22.toInt(), 0xFF875634.toInt(), 0xFF3B2212.toInt(), INK)
+        val bookColors = listOf(0xFFB8323B.toInt(), 0xFF2B5B8E.toInt(), 0xFF3A7D44.toInt(), 0xFFD99B26.toInt(), 0xFF7B4397.toInt(), 0xFF8C5332.toInt())
+        for ((rowIdx, sy) in listOf(12, 26, 40).withIndex()) {
+            pb.rect(12, sy, 40, 10, 0xFF2B180C.toInt())
+            var bx = 13
+            var ci = rowIdx * 2
+            while (bx < 48) {
+                val bw = 4 + (ci % 3)
+                val bh = 7 + (ci % 3)
+                pb.rect(bx, sy + (10 - bh), bw, bh, bookColors[ci % bookColors.size])
+                pb.rect(bx, sy + (10 - bh) + 1, bw, 1, 0xFFE9C46A.toInt())
+                bx += bw + 1
+                ci++
+            }
+            pb.rect(11, sy + 10, 42, 3, 0xFF7A4B2A.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderRugCarpet64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        // Rich woven royal crimson & gold medieval carpet (drawn beneath furniture & NPCs)
+        pb.roundedStone(2, 12, 60, 40, 0xFF7D2430.toInt(), 0xFF9E3140.toInt(), 0xFF52151E.toInt(), 0xFF300B11.toInt())
+        // Gold ornate inner trim
+        pb.rect(6, 16, 52, 2, 0xFFD9B254.toInt())
+        pb.rect(6, 46, 52, 2, 0xFFD9B254.toInt())
+        pb.rect(6, 16, 2, 32, 0xFFD9B254.toInt())
+        pb.rect(56, 16, 2, 32, 0xFFD9B254.toInt())
+        // Woven diamond centerpiece
+        for (dy in -8..8) {
+            val hw = (12 - abs(dy) * 1.3f).toInt().coerceAtLeast(1)
+            pb.rect(32 - hw, 32 + dy, hw * 2, 1, if (abs(dy) >= 6) 0xFFE9C46A.toInt() else 0xFF421C2B.toInt())
+        }
+        pb.ellipse(32f, 32f, 4f, 3f, 0xFFE9C46A.toInt())
+        // Fringe tassels along left & right edges
+        for (fy in 15..49 step 4) {
+            pb.rect(0, fy, 2, 2, 0xFFE8D4A2.toInt())
+            pb.rect(62, fy, 2, 2, 0xFFE8D4A2.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderBushCluster64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 52f, 24f, 7f, 0x550B180D)
+        pb.leafCluster(19f, 38f, 14f, 0xFF143319.toInt(), 0xFF24572B.toInt(), 0xFF3E8744.toInt(), 0xFF69B863.toInt())
+        pb.leafCluster(45f, 38f, 14f, 0xFF143319.toInt(), 0xFF24572B.toInt(), 0xFF3E8744.toInt(), 0xFF69B863.toInt())
+        pb.leafCluster(32f, 28f, 17f, 0xFF143319.toInt(), 0xFF24572B.toInt(), 0xFF3E8744.toInt(), 0xFF7FD171.toInt())
+        // Tiny red berries
+        pb.px(24, 30, 0xFFE63946.toInt())
+        pb.px(25, 30, 0xFFFF8590.toInt())
+        pb.px(40, 34, 0xFFE63946.toInt())
+        pb.px(33, 22, 0xFFFFD166.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderRockMoss64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 52f, 22f, 6f, 0x550A0A12)
+        pb.ellipseShaded(26f, 40f, 16f, 12f, 0xFF767885.toInt(), 0xFFA2A6B5.toInt(), 0xFF4C4E59.toInt(), INK)
+        pb.ellipseShaded(44f, 44f, 11f, 8f, 0xFF696B78.toInt(), 0xFF9397A6.toInt(), 0xFF42444F.toInt(), INK)
+        // Moss patches draped across upper curve
+        pb.leafCluster(22f, 32f, 7f, 0xFF1E4A24.toInt(), 0xFF34783A.toInt(), 0xFF56AB54.toInt(), 0xFF83D97C.toInt())
+        pb.leafCluster(41f, 39f, 5f, 0xFF1E4A24.toInt(), 0xFF34783A.toInt(), 0xFF56AB54.toInt(), 0xFF83D97C.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderWoodFence64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.rect(4, 52, 56, 6, 0x4408060E)
+        // Cross rails
+        pb.roundedStone(4, 29, 56, 6, 0xFF7D4E2B.toInt(), 0xFFA66C41.toInt(), 0xFF4F2F19.toInt(), INK)
+        pb.roundedStone(4, 41, 56, 6, 0xFF724626.toInt(), 0xFF99623A.toInt(), 0xFF482A16.toInt(), INK)
+        // Vertical fence pickets
+        for (pxPos in listOf(6, 20, 36, 50)) {
+            pb.roundedStone(pxPos, 18, 9, 36, 0xFF8A5732.toInt(), 0xFFB5784A.toInt(), 0xFF54321A.toInt(), INK)
+            pb.px(pxPos + 4, 31, 0xFF2B2B36.toInt())
+            pb.px(pxPos + 4, 43, 0xFF2B2B36.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderClothesline64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        // Timber poles on both ends
+        pb.rect(4, 10, 5, 48, 0xFF4F2F1C.toInt())
+        pb.rect(55, 10, 5, 48, 0xFF4F2F1C.toInt())
+        // Sagging hemp rope
+        for (x in 8..55) {
+            val t = (x - 32f) / 24f
+            val sag = ((1f - t * t) * 5f).toInt()
+            pb.px(x, 14 + sag, 0xFFC7B28E.toInt())
+            pb.px(x, 15 + sag, 0xFF6B5940.toInt())
+        }
+        // Hanging laundry garments (shirt, patched sheet, blue scarf)
+        pb.roundedStone(13, 17, 12, 16, 0xFFD9CDB8.toInt(), 0xFFF2EBDC.toInt(), 0xFFA89C85.toInt(), INK)
+        pb.roundedStone(27, 19, 11, 18, 0xFF4F7CAC.toInt(), 0xFF7CA5CF.toInt(), 0xFF2E5077.toInt(), INK)
+        pb.roundedStone(41, 17, 10, 14, 0xFFB85C5C.toInt(), 0xFFD98484.toInt(), 0xFF7D3434.toInt(), INK)
+        return pb.toBitmap()
+    }
+
+    private fun renderMushroomLog64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 50f, 25f, 7f, 0x550B170D)
+        // Fallen mossy oak trunk
+        pb.roundedStone(6, 33, 52, 16, 0xFF5E3B23.toInt(), 0xFF855635.toInt(), 0xFF3B2212.toInt(), INK)
+        pb.ellipseShaded(10f, 41f, 5f, 7f, 0xFFB88C5E.toInt(), 0xFFD9B282.toInt(), 0xFF755232.toInt(), INK)
+        pb.leafCluster(30f, 34f, 7f, 0xFF1B4521.toInt(), 0xFF327337.toInt(), 0xFF55A852.toInt(), 0xFF82D67A.toInt())
+        // Red-capped woodland toadstools
+        for ((mx, my, rad) in listOf(Triple(21f, 28f, 5.5f), Triple(40f, 29f, 5f), Triple(48f, 32f, 4f))) {
+            pb.rect((mx - 1.5f).toInt(), my.toInt(), 3, 6, 0xFFF2E8D5.toInt())
+            pb.ellipseShaded(mx, my, rad, rad * 0.65f, 0xFFD93B48.toInt(), 0xFFFF7A85.toInt(), 0xFF8C1D27.toInt(), INK)
+            pb.px(mx.toInt(), (my - 1).toInt(), 0xFFFFFFFF.toInt())
         }
         return pb.toBitmap()
     }

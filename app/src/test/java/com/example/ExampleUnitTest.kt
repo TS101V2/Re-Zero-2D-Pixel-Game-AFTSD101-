@@ -401,9 +401,117 @@ class ExampleUnitTest {
 
     val rescue = CutsceneManager.buildAlleyRescueCutscene(emiliaKnown = false)
     assertEquals("SATELLA", rescue.slides.first().speaker)
-    assertEquals(2, rescue.slides.first().comicPanels.size)
+    assertEquals(2, rescue.slides.size)
+    assertEquals(CutsceneVisualKind.EMILIA_RESCUE, rescue.slides.first().visualKind)
+
+    val thugs = CutsceneManager.buildThugsSurroundCutscene()
+    assertTrue(thugs.slides.isNotEmpty())
+    assertEquals(CutsceneVisualKind.THUGS_SURROUND, thugs.slides.first().visualKind)
+
+    val beaten = CutsceneManager.buildSubaruBeatenCutscene()
+    assertTrue(beaten.slides.isNotEmpty())
+    assertEquals(CutsceneVisualKind.SUBARU_BEATEN, beaten.slides.first().visualKind)
+
+    val lootApproach = CutsceneManager.buildLootHouseApproachCutscene(emiliaKnown = false)
+    assertTrue(lootApproach.slides.isNotEmpty())
+    assertEquals(CutsceneVisualKind.LOOT_HOUSE_APPROACH, lootApproach.slides.first().visualKind)
 
     val manor = CutsceneManager.buildManorArrivalCutscene()
     assertEquals(2, manor.slides.first().comicPanels.size)
+  }
+
+  @Test
+  fun storyMode_has13SequentialBeatsAndStrictLoop1DialogueGating() {
+    val beats = NarrativeDatabase.arc1StoryBeats
+    assertEquals(13, beats.size)
+    assertEquals((1..13).toList(), beats.map { it.step })
+
+    val mem = PersistentMemory()
+    val emptyFlags = emptySet<String>()
+    val reinhardEarly = NarrativeDatabase.buildDialogueForNpc(
+      npcId = NpcId.REINHARD,
+      loop = 1,
+      worldFlags = emptyFlags,
+      memory = mem,
+      hasMetInLoop = false
+    )
+    val reinhardEarlyText = reinhardEarly.lines.joinToString(" ") { it.text }
+    assertFalse("Reinhard should not spoil Bowel Hunter on Loop 1 Step 0", reinhardEarlyText.contains("Bowel Hunter", ignoreCase = true))
+    assertFalse("Reinhard should not mention thugs before alley encounter", reinhardEarlyText.contains("thugs", ignoreCase = true))
+
+    val kadomonEarly = NarrativeDatabase.buildDialogueForNpc(
+      npcId = NpcId.KADOMON,
+      loop = 1,
+      worldFlags = emptyFlags,
+      memory = mem,
+      hasMetInLoop = false
+    )
+    val kadomonEarlyText = kadomonEarly.lines.joinToString(" ") { it.text }
+    assertFalse("Kadomon should not spoil Felt before Emilia asks for help", kadomonEarlyText.contains("Felt", ignoreCase = true))
+
+    // At Step 10 (searching capital together), collecting 2 clues reports loop1ClueCount == 2
+    val clueFlags = setOf("story_step_10", "clue_kadomon_felt", "clue_plum_felt")
+    assertEquals(2, NarrativeDatabase.loop1ClueCount(clueFlags))
+  }
+
+  @Test
+  fun storyGuidance_routesCrossMapWaypointsAccurately() {
+    val props = WorldMaps.initialProps()
+    val mem = PersistentMemory()
+
+    val step1FromPlaza = NarrativeDatabase.resolveObjectiveAndWaypoint(
+      loop = 1,
+      currentMapId = MapId.ROYAL_PLAZA,
+      worldFlags = setOf("kadomon_intro"),
+      memory = mem,
+      props = props
+    )
+    assertEquals("portal_plaza_alley", step1FromPlaza.targetPortalId)
+    assertNotNull(step1FromPlaza.crossMapHint)
+
+    val step11FromPlaza = NarrativeDatabase.resolveObjectiveAndWaypoint(
+      loop = 1,
+      currentMapId = MapId.ROYAL_PLAZA,
+      worldFlags = setOf("story_step_11"),
+      memory = mem,
+      props = props
+    )
+    assertEquals(MapId.ROYAL_PLAZA, step11FromPlaza.targetMapId)
+    assertEquals("portal_plaza_alley", step11FromPlaza.targetPortalId)
+
+    val step13InSlums = NarrativeDatabase.resolveObjectiveAndWaypoint(
+      loop = 1,
+      currentMapId = MapId.SLUMS_DISTRICT,
+      worldFlags = setOf("story_step_13"),
+      memory = mem,
+      props = props
+    )
+    assertEquals("portal_slums_cellar", step13InSlums.targetPortalId)
+  }
+
+  @Test
+  fun worldMaps_andSpriteLoader_haveRichDecorAndRegisteredHdProps() {
+    val newHdProps = listOf(
+      PropType.ROYAL_STATUE,
+      PropType.FLOWER_CART,
+      PropType.SLUM_SHACK,
+      PropType.ALLEY_DEBRIS,
+      PropType.LOOT_HOUSE_EXT,
+      PropType.ROYAL_BANNER,
+      PropType.TAVERN_COUNTER,
+      PropType.ROSE_ARCH
+    )
+    for (pt in newHdProps) {
+      assertTrue("Missing HD sprite registration for $pt", SpriteImageLoader.hasImageProp(pt))
+    }
+
+    val grouped = WorldMaps.initialProps().groupBy { it.mapId }
+    assertTrue((grouped[MapId.ROYAL_PLAZA]?.size ?: 0) >= 45)
+    assertTrue((grouped[MapId.BACK_ALLEY]?.size ?: 0) >= 25)
+    assertTrue((grouped[MapId.SLUMS_DISTRICT]?.size ?: 0) >= 32)
+    assertTrue((grouped[MapId.LOOT_CELLAR]?.size ?: 0) >= 20)
+    assertTrue((grouped[MapId.CAPITAL_INN]?.size ?: 0) >= 20)
+    assertTrue((grouped[MapId.FOREST_PATH]?.size ?: 0) >= 30)
+    assertTrue((grouped[MapId.ROSWALL_COURTYARD]?.size ?: 0) >= 32)
   }
 }

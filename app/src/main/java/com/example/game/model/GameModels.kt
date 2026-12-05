@@ -342,6 +342,10 @@ enum class CutsceneVisualKind {
     TRUCK_IMPACT,
     COMIC_AFTER_HIT,
     PLAZA_ARRIVAL,
+    THUGS_SURROUND,
+    SUBARU_BEATEN,
+    EMILIA_RESCUE,
+    LOOT_HOUSE_APPROACH,
     ALLEY_RESCUE,
     MANOR_ARRIVAL,
     NAME_REVEAL
@@ -376,7 +380,9 @@ data class CutsceneSequence(
     val slides: List<CutsceneSlide>,
     val slideIndex: Int = 0,
     val onFinishToast: String? = null,
-    val onFinishMemoryFlag: String? = null
+    val onFinishMemoryFlag: String? = null,
+    val onFinishWorldFlag: String? = null,
+    val onFinishChainAction: String? = null
 )
 
 @Immutable
@@ -481,5 +487,15 @@ data class HudUiState(
     val dodgeUnlocked: Boolean = false,
     val magicUnlocked: Boolean = false,
     val partySwitchUnlocked: Boolean = false,
-    val emiliaNameKnown: Boolean = false
+    val emiliaNameKnown: Boolean = false,
+    val storyStep: Int = 0,
+    val storyStepTotal: Int = 13,
+    val storyChapterLabel: String = "CH.1",
+    val waypointMapId: MapId? = null,
+    val waypointX: Float = 0f,
+    val waypointY: Float = 0f,
+    val waypointLabel: String = "",
+    val waypointNpcId: NpcId? = null,
+    val waypointPortalId: String? = null,
+    val waypointCrossMapHint: String? = null
 )

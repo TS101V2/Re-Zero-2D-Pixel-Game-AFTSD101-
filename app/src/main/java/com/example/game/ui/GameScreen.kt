@@ -353,18 +353,43 @@ private fun GamePlayScreen(
                         )
                     }
 
+                    val stepPrefix = if (hud.storyStepTotal > 0) {
+                        "[${hud.storyChapterLabel} • ${hud.storyStep}/${hud.storyStepTotal}] "
+                    } else ""
                     RetroPixelBox(
-                        modifier = Modifier.widthIn(max = 420.dp),
+                        modifier = Modifier
+                            .widthIn(max = 460.dp)
+                            .clickable { engine.openMenu("QUESTS") }
+                            .testTag("quest_objective_banner"),
                         borderColor = RetroPixelGold,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "▶ ${hud.activeQuestObjective}",
+                            text = "${stepPrefix}▶ ${hud.activeQuestObjective}",
                             style = MaterialTheme.typography.labelSmall,
                             color = RetroPixelGold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+
+                    val crossHint = hud.waypointCrossMapHint
+                    if (!crossHint.isNullOrBlank()) {
+                        RetroPixelBox(
+                            modifier = Modifier
+                                .widthIn(max = 360.dp)
+                                .testTag("quest_cross_map_hint"),
+                            borderColor = EmiliaIce,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "▶ $crossHint",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmiliaIce,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     if (hud.bossName != null && hud.bossMaxHp > 0) {

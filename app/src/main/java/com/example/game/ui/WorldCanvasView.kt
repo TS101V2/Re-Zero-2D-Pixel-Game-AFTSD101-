@@ -48,6 +48,8 @@ import com.example.game.model.WorldProp
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -138,11 +140,20 @@ fun WorldCanvasView(
                     }
                 }
 
-                // 2. Ground Portals & Pounce Landing Shadows (drawn beneath characters/props)
+                // 2. Ground Rugs, Portals & Pounce Landing Shadows (drawn beneath characters/props)
                 val mapProps = engine.props.filter { it.mapId == engine.currentMapId }
                 for (prop in mapProps) {
-                    if (prop.type == PropType.DOOR_PORTAL) {
-                        drawPortalMarker(prop, engine.worldAnimTime)
+                    if (prop.type == PropType.RUG_CARPET) {
+                        val rugBmp = PixelArtSprites.getPropSprite(prop.type, prop.opened, tileAnimFrame)
+                        drawImage(
+                            image = rugBmp,
+                            dstOffset = IntOffset((prop.x - 48f).toInt(), (prop.y - 32f).toInt()),
+                            dstSize = IntSize(96, 64),
+                            filterQuality = FilterQuality.None
+                        )
+                    } else if (prop.type == PropType.DOOR_PORTAL) {
+                        val isTargetPortal = prop.id == hud.waypointPortalId && hud.waypointMapId == engine.currentMapId
+                        drawPortalMarker(prop, engine.worldAnimTime, isTargetPortal)
                     }
                 }
                 for (enemy in liveEnemiesOnMap) {
@@ -162,21 +173,52 @@ fun WorldCanvasView(
                     }
                 }
 
+                // Subtle golden quest direction chevron around Subaru's feet when waypoint is active
+                if (hud.waypointMapId == engine.currentMapId && hud.dialogue == null && hud.activeCutscene == null) {
+                    val wdx = hud.waypointX - engine.player.x
+                    val wdy = hud.waypointY - engine.player.y
+                    val wDist = hypot(wdx, wdy)
+                    if (wDist > 72f) {
+                        val wAngle = atan2(wdy, wdx)
+                        val orbitR = 24f + 2.2f * sin(engine.worldAnimTime * 5.2f)
+                        val cx = engine.player.x + cos(wAngle) * orbitR
+                        val cy = engine.player.y - 2f + sin(wAngle) * orbitR * 0.65f
+                        val pulse = 0.68f + 0.32f * abs(sin(engine.worldAnimTime * 5.2f))
+                        withTransform({
+                            translate(cx, cy)
+                            rotate(Math.toDegrees(wAngle.toDouble()).toFloat(), pivot = Offset.Zero)
+                        }) {
+                            val chev = Path().apply {
+                                moveTo(7.5f, 0f)
+                                lineTo(-4.5f, -5.0f)
+                                lineTo(-1.8f, 0f)
+                                lineTo(-4.5f, 5.0f)
+                                close()
+                            }
+                            drawPath(chev, color = Color(0xFFFFD86B).copy(alpha = pulse))
+                            drawPath(chev, color = Color(0xFF2B1904).copy(alpha = pulse * 0.9f), style = Stroke(width = 1.0f))
+                        }
+                    }
+                }
+
                 // 3. Y-Sorted 2.5D Layer (Props, NPCs, Enemies, Player)
                 data class RenderEntry(val sortY: Float, val draw: DrawScope.() -> Unit)
-                val renderList = ArrayList<RenderEntry>(80)
+                val renderList = ArrayList<RenderEntry>(96)
 
                 for (prop in mapProps) {
-                    if (prop.type == PropType.DOOR_PORTAL) continue
+                    if (prop.type == PropType.DOOR_PORTAL || prop.type == PropType.RUG_CARPET) continue
                     val p = prop
                     renderList.add(RenderEntry(p.y) {
                         drawSpriteProp(p, tileAnimFrame, engine.worldAnimTime)
                     })
                 }
 
+                val hideEmiliaPreRescue = hud.loopCount == 1 && hud.currentArc == 1 && hud.storyStep < 6
                 for (npc in engine.npcs) {
                     if (npc.mapId != engine.currentMapId) continue
+                    if (hideEmiliaPreRescue && (npc.id == NpcId.EMILIA || npc.id == NpcId.PUCK)) continue
                     val n = npc
+                    val isQuestTargetNpc = n.id == hud.waypointNpcId && hud.waypointMapId == engine.currentMapId
                     renderList.add(RenderEntry(n.y) {
                         val npcState = if (n.isMoving) AnimState.WALK else AnimState.IDLE
                         // Relaxed ~5.6 fps walk cycle cadence so strolling townsfolk look calm & upright
@@ -218,7 +260,11 @@ fun WorldCanvasView(
                         )
                         drawContext.canvas.nativeCanvas.save()
                         drawContext.canvas.nativeCanvas.scale(0.35f, 0.35f, n.x, n.y - targetH - 4f)
-                        labelPaint.color = android.graphics.Color.argb(240, 248, 240, 255)
+                        labelPaint.color = if (isQuestTargetNpc) {
+                            android.graphics.Color.argb(255, 255, 232, 130)
+                        } else {
+                            android.graphics.Color.argb(240, 248, 240, 255)
+                        }
                         drawContext.canvas.nativeCanvas.drawText(
                             n.id.effectiveDisplayName(hud.emiliaNameKnown),
                             n.x,
@@ -226,6 +272,9 @@ fun WorldCanvasView(
                             labelPaint
                         )
                         drawContext.canvas.nativeCanvas.restore()
+                        if (isQuestTargetNpc && hud.dialogue == null) {
+                            drawQuestBangBadge(n.x, n.y - targetH - 22f, engine.worldAnimTime, labelPaint)
+                        }
                     })
                 }
 
@@ -371,6 +420,14 @@ fun WorldCanvasView(
 
                 renderList.sortBy { it.sortY }
                 renderList.forEach { it.draw(this) }
+
+                // Floating bobbing golden '!' badge over active quest portal target
+                if (hud.waypointPortalId != null && hud.waypointMapId == engine.currentMapId && hud.dialogue == null) {
+                    val targetPortal = mapProps.firstOrNull { it.id == hud.waypointPortalId }
+                    if (targetPortal != null) {
+                        drawQuestBangBadge(targetPortal.x, targetPortal.y - 26f, engine.worldAnimTime, labelPaint)
+                    }
+                }
 
                 // 4. Combat Effects & Floating Damage Numbers
                 for (ef in engine.effects) {
@@ -574,19 +631,50 @@ fun WorldCanvasView(
                 val rainDim = if (hud.weather == WeatherType.HEAVY_RAIN && !map.isInterior) 0.68f else 1f
                 val lightAlphaScale = (if (isDark) 1f else 0.42f) * rainDim
                 for (prop in mapProps) {
-                    if (prop.type == PropType.TORCH || prop.type == PropType.LANTERN || prop.type == PropType.CAMPFIRE || prop.type == PropType.SAVE_CRYSTAL) {
-                        val flicker = 1f + 0.08f * sin(engine.worldAnimTime * 8f + prop.x)
-                        val baseColor = if (prop.type == PropType.SAVE_CRYSTAL) Color(0xFF7BE3FF) else Color(0xFFFFB347)
-                        val lightRadius = (if (isDark) 72f else 46f) * flicker * (if (hud.weather == WeatherType.HEAVY_RAIN && !map.isInterior) 0.86f else 1f)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(baseColor.copy(alpha = 0.34f * lightAlphaScale), Color.Transparent),
-                                center = Offset(prop.x, prop.y - 6f),
-                                radius = lightRadius
-                            ),
-                            radius = lightRadius,
-                            center = Offset(prop.x, prop.y - 6f)
-                        )
+                    when (prop.type) {
+                        PropType.TORCH, PropType.LANTERN, PropType.CAMPFIRE, PropType.SAVE_CRYSTAL -> {
+                            val flicker = 1f + 0.08f * sin(engine.worldAnimTime * 8f + prop.x)
+                            val baseColor = if (prop.type == PropType.SAVE_CRYSTAL) Color(0xFF7BE3FF) else Color(0xFFFFB347)
+                            val lightRadius = (if (isDark) 72f else 46f) * flicker * (if (hud.weather == WeatherType.HEAVY_RAIN && !map.isInterior) 0.86f else 1f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(baseColor.copy(alpha = 0.34f * lightAlphaScale), Color.Transparent),
+                                    center = Offset(prop.x, prop.y - 6f),
+                                    radius = lightRadius
+                                ),
+                                radius = lightRadius,
+                                center = Offset(prop.x, prop.y - 6f)
+                            )
+                        }
+                        PropType.ROYAL_BANNER -> {
+                            val flicker = 1f + 0.05f * sin(engine.worldAnimTime * 6f + prop.x)
+                            val lightRadius = (if (isDark) 62f else 36f) * flicker * rainDim
+                            val c = Offset(prop.x, prop.y - 54f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color(0xFFFFD27D).copy(alpha = 0.28f * lightAlphaScale), Color.Transparent),
+                                    center = c,
+                                    radius = lightRadius
+                                ),
+                                radius = lightRadius,
+                                center = c
+                            )
+                        }
+                        PropType.LOOT_HOUSE_EXT, PropType.SLUM_SHACK -> {
+                            val flicker = 1f + 0.07f * sin(engine.worldAnimTime * 7f + prop.y)
+                            val lightRadius = (if (isDark) 84f else 42f) * flicker * rainDim
+                            val c = Offset(prop.x, prop.y - 28f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color(0xFFFFA94D).copy(alpha = 0.26f * lightAlphaScale), Color.Transparent),
+                                    center = c,
+                                    radius = lightRadius
+                                ),
+                                radius = lightRadius,
+                                center = c
+                            )
+                        }
+                        else -> Unit
                     }
                 }
             }
@@ -688,6 +776,92 @@ fun WorldCanvasView(
                         drawPath(chevron, color = col)
                         drawPath(chevron, color = Color.White.copy(alpha = pulse * 0.8f), style = Stroke(width = 1.6f))
                     }
+                }
+            }
+
+            // 11. On-Screen Golden Quest Compass Chip (when target is off-screen or > 160 world units away)
+            if (hud.waypointMapId == engine.currentMapId &&
+                hud.waypointLabel.isNotBlank() &&
+                hud.dialogue == null &&
+                hud.activeCutscene == null &&
+                hud.openMenuTab == null
+            ) {
+                val wx = hud.waypointX
+                val wy = hud.waypointY
+                val worldDist = hypot(wx - engine.player.x, wy - engine.player.y)
+                val sx = (wx - camX) * zoom
+                val sy = (wy - camY) * zoom
+                val isOffScreen = sx < 44f || sx > viewW - 44f || sy < 96f || sy > viewH - 96f
+                if (isOffScreen || worldDist > 160f) {
+                    val cx = viewW / 2f
+                    val cy = viewH / 2f
+                    val angle = atan2(sy - cy, sx - cx)
+                    val meters = (worldDist / 16f).roundToInt().coerceAtLeast(1)
+                    val tagText = "${hud.waypointLabel.uppercase().take(18)} • ${meters}M"
+                    val padX = 112f
+                    val padTop = 132f
+                    val padBottom = 138f
+                    val dirX = cos(angle)
+                    val dirY = sin(angle)
+                    val tx = if (abs(dirX) > 0.001f) {
+                        ((if (dirX > 0f) viewW - padX else padX) - cx) / dirX
+                    } else Float.MAX_VALUE
+                    val ty = if (abs(dirY) > 0.001f) {
+                        ((if (dirY > 0f) viewH - padBottom else padTop) - cy) / dirY
+                    } else Float.MAX_VALUE
+                    val t = minOf(abs(tx), abs(ty))
+                    val ix = (cx + dirX * t).coerceIn(padX, (viewW - padX).coerceAtLeast(padX))
+                    val iy = (cy + dirY * t).coerceIn(padTop, (viewH - padBottom).coerceAtLeast(padTop))
+
+                    val pulse = 0.78f + 0.22f * abs(sin(engine.worldAnimTime * 4.8f))
+                    val chipW = (tagText.length * 11.2f + 46f).coerceIn(132f, 272f)
+                    val chipH = 38f
+                    val left = (ix - chipW / 2f).coerceIn(18f, (viewW - chipW - 18f).coerceAtLeast(18f))
+                    val top = (iy - chipH / 2f).coerceIn(padTop - 20f, (viewH - chipH - 28f).coerceAtLeast(padTop - 20f))
+
+                    // Retro dark-blue pixel-bordered pill
+                    drawRoundRect(
+                        color = Color(0xE00A1638),
+                        topLeft = Offset(left, top),
+                        size = Size(chipW, chipH),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                    drawRoundRect(
+                        color = Color(0xFFFFD86B).copy(alpha = pulse),
+                        topLeft = Offset(left, top),
+                        size = Size(chipW, chipH),
+                        cornerRadius = CornerRadius(4f, 4f),
+                        style = Stroke(width = 2.6f)
+                    )
+
+                    // Rotated directional arrow inside left slot of chip
+                    withTransform({
+                        translate(left + 20f, top + chipH / 2f)
+                        rotate(Math.toDegrees(angle.toDouble()).toFloat(), pivot = Offset.Zero)
+                    }) {
+                        val arrow = Path().apply {
+                            moveTo(11f, 0f)
+                            lineTo(-7f, -8f)
+                            lineTo(-3f, 0f)
+                            lineTo(-7f, 8f)
+                            close()
+                        }
+                        drawPath(arrow, color = Color(0xFFFFD86B))
+                        drawPath(arrow, color = Color.White.copy(alpha = 0.75f), style = Stroke(width = 1.2f))
+                    }
+
+                    // Label text
+                    drawContext.canvas.nativeCanvas.save()
+                    labelPaint.textSize = 20f
+                    labelPaint.color = android.graphics.Color.argb(255, 255, 232, 140)
+                    drawContext.canvas.nativeCanvas.drawText(
+                        tagText,
+                        left + 34f + (chipW - 40f) / 2f,
+                        top + chipH / 2f + 7f,
+                        labelPaint
+                    )
+                    labelPaint.textSize = 24f
+                    drawContext.canvas.nativeCanvas.restore()
                 }
             }
         }
@@ -817,10 +991,28 @@ private fun DrawScope.drawTauntBubble(x: Float, y: Float, text: String, labelPai
     drawContext.canvas.nativeCanvas.restore()
 }
 
-private fun DrawScope.drawPortalMarker(prop: WorldProp, animTime: Float) {
-    val pulse = 0.55f + 0.35f * sin(animTime * 4f)
+private fun DrawScope.drawPortalMarker(prop: WorldProp, animTime: Float, isQuestTarget: Boolean = false) {
+    val pulse = 0.55f + 0.35f * sin(animTime * (if (isQuestTarget) 6.5f else 4f))
+    if (isQuestTarget) {
+        val outerR = 20f + 4.5f * abs(sin(animTime * 4.5f))
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFFFD86B).copy(alpha = 0.52f * pulse), Color.Transparent),
+                center = Offset(prop.x, prop.y),
+                radius = outerR + 6f
+            ),
+            radius = outerR + 6f,
+            center = Offset(prop.x, prop.y)
+        )
+        drawCircle(
+            color = Color(0xFFFFE066).copy(alpha = pulse),
+            radius = outerR,
+            center = Offset(prop.x, prop.y),
+            style = Stroke(width = 2.6f)
+        )
+    }
     drawCircle(
-        color = Color(0xFF7BE3FF).copy(alpha = pulse * 0.38f),
+        color = (if (isQuestTarget) Color(0xFFFFE066) else Color(0xFF7BE3FF)).copy(alpha = pulse * 0.44f),
         radius = 14f,
         center = Offset(prop.x, prop.y)
     )
@@ -828,8 +1020,40 @@ private fun DrawScope.drawPortalMarker(prop: WorldProp, animTime: Float) {
         color = Color(0xFFE9C46A).copy(alpha = pulse),
         radius = 10f,
         center = Offset(prop.x, prop.y),
-        style = Stroke(width = 1.8f)
+        style = Stroke(width = if (isQuestTarget) 2.4f else 1.8f)
     )
+}
+
+private fun DrawScope.drawQuestBangBadge(x: Float, baseY: Float, animTime: Float, labelPaint: Paint) {
+    val bob = sin(animTime * 5.8f) * 3.2f
+    val pulse = 0.75f + 0.25f * abs(sin(animTime * 5.8f))
+    val cy = baseY + bob
+    val r = 9.2f
+    // Soft golden aura
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFD86B).copy(alpha = 0.50f * pulse), Color.Transparent),
+            center = Offset(x, cy),
+            radius = r * 1.9f
+        ),
+        radius = r * 1.9f,
+        center = Offset(x, cy)
+    )
+    // Crisp pixel-bordered golden diamond marker
+    val diamond = Path().apply {
+        moveTo(x, cy - r)
+        lineTo(x + r, cy)
+        lineTo(x, cy + r)
+        lineTo(x - r, cy)
+        close()
+    }
+    drawPath(diamond, color = Color(0xFFFFD84D))
+    drawPath(diamond, color = Color(0xFF1A1030), style = Stroke(width = 1.6f))
+    drawContext.canvas.nativeCanvas.save()
+    drawContext.canvas.nativeCanvas.scale(0.46f, 0.46f, x, cy + 3.6f)
+    labelPaint.color = android.graphics.Color.rgb(22, 12, 36)
+    drawContext.canvas.nativeCanvas.drawText("!", x, cy + 3.6f, labelPaint)
+    drawContext.canvas.nativeCanvas.restore()
 }
 
 private fun DrawScope.drawCharacterSprite(
@@ -1036,9 +1260,17 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
         val (targetH, ySink) = when (prop.type) {
             PropType.BUILDING_RED_INN, PropType.BUILDING_BLUE_SHOP -> 190f to 14f
             PropType.BUILDING_MANOR -> 208f to 14f
+            PropType.LOOT_HOUSE_EXT -> 168f to 16f
+            PropType.SLUM_SHACK -> 152f to 14f
             PropType.FOUNTAIN_PLAZA -> 144f to 36f
             PropType.TREE_LUSH -> 132f to 14f
+            PropType.ROSE_ARCH -> 126f to 14f
+            PropType.ROYAL_STATUE -> 116f to 14f
+            PropType.ROYAL_BANNER -> 108f to 10f
+            PropType.TAVERN_COUNTER -> 86f to 12f
+            PropType.FLOWER_CART -> 82f to 12f
             PropType.STALL_ABBLE, PropType.STALL_POTION -> 76f to 12f
+            PropType.ALLEY_DEBRIS -> 60f to 10f
             else -> 40f to 6f
         }
         val drawW = targetH * aspect
@@ -1088,7 +1320,18 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
     }
 
     val bmp = PixelArtSprites.getPropSprite(prop.type, prop.opened, animFrame)
-    val (w, h, offX, offY) = QuadSize(38, 38, 19f, 30f)
+    val (w, h, offX, offY) = when (prop.type) {
+        PropType.CLOTHESLINE -> QuadSize(64, 58, 32f, 48f)
+        PropType.BOOKSHELF -> QuadSize(52, 56, 26f, 46f)
+        PropType.WOOD_TABLE -> QuadSize(54, 46, 27f, 34f)
+        PropType.WOOD_FENCE -> QuadSize(52, 42, 26f, 34f)
+        PropType.BUSH_CLUSTER -> QuadSize(48, 44, 24f, 34f)
+        PropType.MUSHROOM_LOG -> QuadSize(52, 42, 26f, 32f)
+        PropType.GARDEN_FLOWER -> QuadSize(44, 40, 22f, 30f)
+        PropType.ROCK_MOSS -> QuadSize(44, 40, 22f, 30f)
+        PropType.RUG_CARPET -> QuadSize(96, 64, 48f, 32f)
+        else -> QuadSize(38, 38, 19f, 30f)
+    }
     drawImage(
         image = bmp,
         dstOffset = IntOffset((prop.x - offX).toInt(), (prop.y - offY).toInt()),

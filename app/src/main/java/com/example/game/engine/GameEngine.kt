@@ -142,6 +142,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     private var dialogueCharAccum: Float = 0f
     private var activeMusicTheme: String = ""
     private var hasAnySaveCache: Boolean = false
+    private var alleyFightTimer: Float = 0f
 
     // Per-loop merchant haggle state: shopId -> multiplier delta (-0.15 success, +0.05 fail)
     private val haggleDeltaByShop = mutableMapOf<String, Float>()
@@ -174,10 +175,14 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             syncMusicTheme()
         },
         onPlayerFatalBlow = { sourceDesc, attackerArch ->
-            if (attackerArch != null) {
-                recordDeathKnowledge(attackerArch)
+            if (isLoop1ScriptedAlleyFight()) {
+                triggerLoop1AlleyBeaten()
+            } else {
+                if (attackerArch != null) {
+                    recordDeathKnowledge(attackerArch)
+                }
+                _hudState.value = _hudState.value.copy(deathCause = sourceDesc)
             }
-            _hudState.value = _hudState.value.copy(deathCause = sourceDesc)
         }
     )
 
@@ -361,6 +366,9 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     }
 
     private fun completeCutscene(seq: com.example.game.model.CutsceneSequence) {
+        seq.onFinishWorldFlag?.let { flag ->
+            worldFlags.add(flag)
+        }
         seq.onFinishMemoryFlag?.let { flag ->
             memory = memory.copy(permanentFlags = memory.permanentFlags + flag)
         }
@@ -369,8 +377,143 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             quests = NarrativeDatabase.initialQuests(memory.loopCount, memory).toMutableList()
             relationships = NarrativeDatabase.initialRelationships(memory).toMutableMap()
         }
+
+        when (seq.onFinishChainAction) {
+            "OPEN_ALLEY_NEGOTIATE" -> {
+                worldFlags.addAll(listOf("story_step_1", "story_step_2"))
+                openDialogue(NarrativeDatabase.buildAlleySurroundDialogue())
+            }
+            "PLAY_EMILIA_RESCUE" -> {
+                worldFlags.add("story_step_5")
+                memory = memory.copy(permanentFlags = memory.permanentFlags + "alley_rescue_cutscene_seen")
+                val rescue = cutsceneManager.start(CutsceneManager.buildAlleyRescueCutscene(isEmiliaNameKnown()))
+                _hudState.value = _hudState.value.copy(activeCutscene = rescue)
+            }
+            "SPAWN_EMILIA_ALLEY" -> {
+                worldFlags.add("story_step_6")
+                // Scatter Ton, Chin & Kan out of the alley after Puck's ice burst
+                enemies.forEach { e ->
+                    if (e.id in setOf("thug_ton", "thug_chin", "thug_kan")) {
+                        e.defeated = true
+                    }
+                }
+                updateQuestProgress("side_alley_brawl", 3, 3, "Ice magic scattered the alley thugs!")
+                // Position Emilia & Puck beside Subaru on walkable cobblestones in Back Alley
+                val map = WorldMaps.getMap(MapId.BACK_ALLEY)
+                val candPositions = listOf(
+                    (player.x + 42f) to player.y,
+                    (player.x - 42f) to player.y,
+                    player.x to (player.y - 38f),
+                    480f to 288f
+                )
+                val (ex, ey) = candPositions.firstOrNull { (cx, cy) -> !map.isSolidAtWorld(cx, cy) } ?: (480f to 288f)
+                npcs.firstOrNull { it.id == NpcId.EMILIA }?.apply {
+                    mapId = MapId.BACK_ALLEY
+                    x = ex; y = ey; homeX = ex; homeY = ey
+                    facing = Direction8.fromVector(player.x - ex, player.y - ey, Direction8.W)
+                    isMoving = false
+                }
+                npcs.firstOrNull { it.id == NpcId.PUCK }?.apply {
+                    mapId = MapId.BACK_ALLEY
+                    x = ex + 24f; y = ey - 14f; homeX = ex + 24f; homeY = ey - 14f
+                    facing = Direction8.W
+                    isMoving = false
+                }
+                player.hp = player.maxHp
+                player.mp = player.maxMp
+                player.stamina = player.maxStamina
+                combatController.resetPlayerCombatState(player)
+                spawnEffect("ice", ex, ey, colorHex = 0xFF7BE3FF, radius = 48f, life = 0.7f)
+                audio.playSfx("heal")
+                unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"))
+            }
+            "ENTER_LOOT_CELLAR" -> {
+                worldFlags.add("loot_house_cutscene_seen")
+                warpToMap(MapId.LOOT_CELLAR, 320f, 428f)
+                return
+            }
+        }
+
+        checkLoop1StoryAutoAdvance()
         seq.onFinishToast?.let { showToast(it) }
         syncHud()
+    }
+
+    private fun isLoop1StoryMode(): Boolean =
+        memory.loopCount == 1 && "epilogue_completed" !in memory.permanentFlags
+
+    private fun isLoop1ScriptedAlleyFight(): Boolean =
+        isLoop1StoryMode() &&
+            currentMapId == MapId.BACK_ALLEY &&
+            "thugs_escalated" in worldFlags &&
+            "story_step_5" !in worldFlags
+
+    private fun isNpcHiddenByStory(npcId: NpcId): Boolean {
+        if (!isLoop1StoryMode()) return false
+        val step = NarrativeDatabase.currentLoop1StoryStep(worldFlags)
+        return (npcId == NpcId.EMILIA || npcId == NpcId.PUCK) && step < 6
+    }
+
+    private fun triggerLoop1AlleyBeaten() {
+        if ("story_step_5" in worldFlags) return
+        worldFlags.add("story_step_5")
+        alleyFightTimer = 0f
+        joyX = 0f; joyY = 0f; keyMoveX = 0f; keyMoveY = 0f
+        combatController.resetPlayerCombatState(player)
+        player.hp = (player.maxHp * 0.26f).toInt().coerceAtLeast(18)
+        player.animState = AnimState.HURT
+        player.hurtTimer = 0.6f
+        screenShakeTimer = 0.35f
+        screenShakeMag = 8f
+        audio.playSfx("hurt")
+        vibrateMs(GameBalance.HAPTIC_PARRY_MS)
+        val seq = cutsceneManager.start(CutsceneManager.buildSubaruBeatenCutscene())
+        _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        syncHud()
+    }
+
+    private fun checkLoop1StoryAutoAdvance() {
+        if (!isLoop1StoryMode()) return
+        if ("kadomon_intro" in worldFlags) {
+            worldFlags.add("story_step_1")
+        }
+        if ("thugs_escalated" in worldFlags) {
+            val wasEscalated = "story_step_4" in worldFlags
+            worldFlags.addAll(listOf("story_step_1", "story_step_2", "story_step_3", "story_step_4"))
+            unlockMechanics(setOf("MENU", "COMBAT", "DODGE"), "Combat Unlocked: Defend yourself with the Action Ring!")
+            enemies.forEach { e ->
+                if (e.id in setOf("thug_ton", "thug_chin", "thug_kan")) {
+                    e.isHostile = true
+                }
+            }
+            if (!wasEscalated) alleyFightTimer = 0f
+        }
+        if ("emilia_companion_l1" in worldFlags || "alley_rescued" in worldFlags) {
+            worldFlags.addAll(
+                listOf("story_step_7", "story_step_8", "story_step_9", "story_step_10", "alley_rescued")
+            )
+            unlockChar(PlayableCharacterId.EMILIA)
+            startSideQuest("quest_find_badge")
+        }
+        if ("story_step_10" in worldFlags && "story_step_11" !in worldFlags) {
+            if (NarrativeDatabase.loop1ClueCount(worldFlags) >= 2) {
+                worldFlags.add("story_step_11")
+                audio.playSfx("skill_unlock")
+                showToast("Thief identified: Felt! Track her through the Back Alley to the Slums!")
+            }
+        }
+        if ("story_step_11" in worldFlags && "story_step_12" !in worldFlags && currentMapId == MapId.SLUMS_DISTRICT) {
+            worldFlags.add("story_step_12")
+        }
+        if ("story_step_13" in worldFlags) {
+            // Felt sprints ahead into Old Man Rom's Loot House!
+            npcs.firstOrNull { it.id == NpcId.FELT }?.apply {
+                if (mapId == MapId.SLUMS_DISTRICT) {
+                    mapId = MapId.LOOT_CELLAR
+                    x = 256f; y = 240f; homeX = 256f; homeY = 240f
+                }
+            }
+        }
     }
 
     fun continueMostRecent() {
@@ -411,6 +554,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         haggleDeltaByShop.clear()
         haggleNoteByShop.clear()
         worldFlags.clear()
+        alleyFightTimer = 0f
 
         if (!isReset) {
             copperCoins = 25
@@ -565,8 +709,12 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Player death animation countdown -> Return by Death!
+        // Player death animation countdown -> Return by Death! (Intercepted during Loop 1 scripted alley fight)
         if (player.animState == AnimState.DEAD) {
+            if (isLoop1ScriptedAlleyFight()) {
+                triggerLoop1AlleyBeaten()
+                return
+            }
             combatController.stepPlayer(
                 dt = dt,
                 player = player,
@@ -633,10 +781,80 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Update NPCs with calm upright strolls and natural idle pauses (no perpetual running!)
+        // Loop 1 Beat 1 -> 2: Auto-trigger Back Alley thugs surround cutscene when player walks in
+        if (isLoop1StoryMode() && currentMapId == MapId.BACK_ALLEY && "story_step_2" !in worldFlags) {
+            val nearAnyThug = enemies.any {
+                it.id in setOf("thug_ton", "thug_chin", "thug_kan") && !it.defeated &&
+                    hypot(it.x - player.x, it.y - player.y) <= 165f
+            }
+            if (player.x <= 560f || nearAnyThug) {
+                worldFlags.addAll(listOf("story_step_1", "story_step_2"))
+                joyX = 0f; joyY = 0f; keyMoveX = 0f; keyMoveY = 0f
+                player.vx = 0f; player.vy = 0f; player.animState = AnimState.IDLE
+                // Surround Subaru in a dramatic triangle
+                val offsets = mapOf(
+                    "thug_ton" to (-48f to -14f),
+                    "thug_chin" to (48f to -12f),
+                    "thug_kan" to (-10f to 44f)
+                )
+                for (e in enemies) {
+                    val off = offsets[e.id] ?: continue
+                    val tx = player.x + off.first
+                    val ty = player.y + off.second
+                    if (!map.isSolidAtWorld(tx, ty)) {
+                        e.x = tx; e.y = ty
+                    }
+                    e.facing = Direction8.fromVector(player.x - e.x, player.y - e.y, e.facing)
+                    e.isMoving = false
+                }
+                val seq = cutsceneManager.start(CutsceneManager.buildThugsSurroundCutscene())
+                _hudState.value = _hudState.value.copy(activeCutscene = seq)
+                syncHud()
+                return
+            }
+        }
+
+        val loop1Step = if (isLoop1StoryMode()) NarrativeDatabase.currentLoop1StoryStep(worldFlags) else 99
+        val emiliaFollowing = isLoop1StoryMode() && loop1Step in 10..13 && currentMapId != MapId.LOOT_CELLAR
+
+        // Update NPCs with calm upright strolls and natural idle pauses (plus Emilia/Puck companion follow!)
         for (npc in npcs) {
             if (npc.mapId != currentMapId) continue
             npc.animTime += dt
+            if (emiliaFollowing && npc.id == NpcId.EMILIA) {
+                val followDist = 46f
+                val dx = player.x - npc.x
+                val dy = player.y - npc.y
+                val d = hypot(dx, dy)
+                if (d > followDist) {
+                    val speed = if (d > 110f) 108f else 78f
+                    val step = (speed * dt).coerceAtMost(d - followDist + 2f)
+                    val nx = npc.x + (dx / d) * step
+                    val ny = npc.y + (dy / d) * step
+                    if (!map.isSolidAtWorld(nx, ny)) {
+                        npc.x = nx; npc.y = ny
+                    }
+                    npc.homeX = npc.x; npc.homeY = npc.y
+                    npc.facing = Direction8.fromVector(dx, dy, npc.facing)
+                    npc.isMoving = step > 0.35f
+                } else {
+                    npc.isMoving = false
+                }
+                continue
+            }
+            if (emiliaFollowing && npc.id == NpcId.PUCK) {
+                val em = npcs.firstOrNull { it.id == NpcId.EMILIA && it.mapId == currentMapId }
+                if (em != null) {
+                    val tx = em.x + 22f
+                    val ty = em.y - 16f + sin(worldAnimTime * 3.2f) * 3f
+                    npc.x += (tx - npc.x) * (dt * 6f).coerceAtMost(1f)
+                    npc.y += (ty - npc.y) * (dt * 6f).coerceAtMost(1f)
+                    npc.homeX = npc.x; npc.homeY = npc.y
+                    npc.facing = em.facing
+                    npc.isMoving = false
+                }
+                continue
+            }
             if (npc.patrolRadius <= 0f) {
                 npc.isMoving = false
                 continue
@@ -669,16 +887,33 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Update Enemies, adaptive AI, swept hits & knockback
-        combatController.tickEnemies(dt, map, player, currentMapId, enemies)
+        // Update Enemies, pausing Loop 1 Back Alley thugs until Beat 4 escalation completes
+        val activeEnemies = if (isLoop1StoryMode() && currentMapId == MapId.BACK_ALLEY && "thugs_escalated" !in worldFlags) {
+            enemies.filter { it.id !in setOf("thug_ton", "thug_chin", "thug_kan") }
+        } else {
+            enemies
+        }
+        combatController.tickEnemies(dt, map, player, currentMapId, activeEnemies)
         combatController.tickCombatEffects(
             dt = dt,
             currentMapId = currentMapId,
             player = player,
-            enemies = enemies,
+            enemies = activeEnemies,
             effects = effects,
             reinhardRecruited = "reinhard_recruited" in worldFlags
         )
+
+        // Loop 1 Beat 4 -> Beat 5 scripted defeat -> Beat 6 Emilia Rescue!
+        if (isLoop1ScriptedAlleyFight()) {
+            alleyFightTimer += dt
+            val allThugsDown = enemies
+                .filter { it.id in setOf("thug_ton", "thug_chin", "thug_kan") }
+                .all { it.defeated }
+            if (player.hp <= (player.maxHp * 0.34f).toInt() || alleyFightTimer >= 14f || allThugsDown) {
+                triggerLoop1AlleyBeaten()
+                return
+            }
+        }
 
         // Update Elsa boss music escalation dynamically during her 3-phase battle
         val liveElsa = enemies.firstOrNull {
@@ -873,7 +1108,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
         if (ui.openMenuTab != null) return
 
-        val nearNpc = npcs.filter { it.mapId == currentMapId }
+        val nearNpc = npcs.filter { it.mapId == currentMapId && !isNpcHiddenByStory(it.id) }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
         if (nearNpc != null && hypot(nearNpc.x - player.x, nearNpc.y - player.y) <= 52f) {
             when (nearNpc.id) {
@@ -923,6 +1158,45 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         when (prop.type) {
             PropType.DOOR_PORTAL -> {
                 val target = prop.targetMap ?: return
+                if (isLoop1StoryMode()) {
+                    val step = NarrativeDatabase.currentLoop1StoryStep(worldFlags)
+                    when (prop.id) {
+                        "portal_alley_slums" -> {
+                            if (step < 6) {
+                                showToast("Wait—check out the voices deeper in the Back Alley first!")
+                                return
+                            }
+                            if (step in 6..9) {
+                                showToast("Speak to the silver-haired girl who rescued you first!")
+                                return
+                            }
+                            if (step == 10) {
+                                showToast("Search the Royal Plaza with ${NarrativeDatabase.emiliaLabel(memory)} to identify the thief first!")
+                                return
+                            }
+                        }
+                        "portal_plaza_forest" -> {
+                            if (step < 11) {
+                                showToast("Follow the golden quest arrow in the Royal Capital first!")
+                                return
+                            }
+                        }
+                        "portal_slums_cellar" -> {
+                            if (step < 13) {
+                                showToast("Cross the canal bridge and confront Felt before entering!")
+                                return
+                            }
+                            if ("loot_house_cutscene_seen" !in worldFlags) {
+                                val seq = cutsceneManager.start(
+                                    CutsceneManager.buildLootHouseApproachCutscene(isEmiliaNameKnown())
+                                )
+                                _hudState.value = _hudState.value.copy(activeCutscene = seq)
+                                syncHud()
+                                return
+                            }
+                        }
+                    }
+                }
                 warpToMap(target, prop.targetX, prop.targetY)
             }
             PropType.STALL_ABBLE -> {
@@ -995,6 +1269,30 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             MapId.SLUMS_DISTRICT, MapId.LOOT_CELLAR, MapId.FOREST_PATH, MapId.ROSWALL_COURTYARD ->
                 unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"), "Party Switch & Combat Skills unlocked!")
             else -> {}
+        }
+
+        // Keep Emilia & Puck trailing beside Subaru when travelling together in Loop 1 (Steps 10-13)
+        if (isLoop1StoryMode()) {
+            val step = NarrativeDatabase.currentLoop1StoryStep(worldFlags)
+            if (target == MapId.BACK_ALLEY && step == 0) {
+                worldFlags.add("story_step_1")
+            }
+            if (target == MapId.SLUMS_DISTRICT && step == 11) {
+                worldFlags.add("story_step_12")
+                showToast("We're in the Slums! Cross the canal bridge to confront Felt.")
+            }
+            val updatedStep = NarrativeDatabase.currentLoop1StoryStep(worldFlags)
+            if (updatedStep in 10..13 && target != MapId.LOOT_CELLAR) {
+                val destMap = WorldMaps.getMap(target)
+                val cand = listOf((x + 34f) to y, (x - 34f) to y, x to (y + 34f), x to y)
+                val (ex, ey) = cand.firstOrNull { (cx, cy) -> !destMap.isSolidAtWorld(cx, cy) } ?: (x to y)
+                npcs.firstOrNull { it.id == NpcId.EMILIA }?.apply {
+                    mapId = target; this.x = ex; this.y = ey; homeX = ex; homeY = ey; isMoving = false
+                }
+                npcs.firstOrNull { it.id == NpcId.PUCK }?.apply {
+                    mapId = target; this.x = ex + 20f; this.y = ey - 14f; homeX = ex + 20f; homeY = ey - 14f; isMoving = false
+                }
+            }
         }
 
         if (target == MapId.LOOT_CELLAR && memory.loopCount == 1 && "loop1_cellar_death" !in worldFlags) {
@@ -1116,9 +1414,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         if (node.id.startsWith("kadomon")) {
             unlockMechanics(setOf("MENU"), "Satchel Bag, Map & Quests unlocked!")
         }
+        checkLoop1StoryAutoAdvance()
         if ("alley_rescued" in worldFlags) {
             unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"), "Party Switch & Combat Skills unlocked!")
-            if ("alley_rescue_cutscene_seen" !in memory.permanentFlags) {
+            if ("story_step_6" !in worldFlags && "alley_rescue_cutscene_seen" !in memory.permanentFlags) {
                 memory = memory.copy(permanentFlags = memory.permanentFlags + "alley_rescue_cutscene_seen")
                 val rescueSeq = cutsceneManager.start(CutsceneManager.buildAlleyRescueCutscene(isEmiliaNameKnown()))
                 _hudState.value = _hudState.value.copy(activeCutscene = rescueSeq)
@@ -1751,7 +2050,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     }
 
     private fun computeInteractionPrompt(): String? {
-        val nearNpc = npcs.filter { it.mapId == currentMapId }
+        val nearNpc = npcs.filter { it.mapId == currentMapId && !isNpcHiddenByStory(it.id) }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
         if (nearNpc != null && hypot(nearNpc.x - player.x, nearNpc.y - player.y) <= 58f) {
             return "Talk: ${nearNpc.id.effectiveDisplayName(isEmiliaNameKnown())}"
@@ -1805,6 +2104,27 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             "${((1f + d) * 100f).roundToInt()}%"
         } ?: "100%"
 
+        val guidance = NarrativeDatabase.resolveObjectiveAndWaypoint(
+            loop = memory.loopCount,
+            currentMapId = currentMapId,
+            worldFlags = worldFlags,
+            memory = memory,
+            npcs = npcs,
+            props = props
+        )
+        // Keep main quest card progress & objective synced in real time
+        val mainIdx = quests.indexOfFirst { it.id == "main_vol1" && it.status == QuestStatus.ACTIVE }
+        if (mainIdx >= 0 && "epilogue_completed" !in memory.permanentFlags) {
+            val mq = quests[mainIdx]
+            if (mq.progress != guidance.step || mq.objectiveText != guidance.objectiveText || mq.maxProgress != guidance.total) {
+                quests[mainIdx] = mq.copy(
+                    progress = guidance.step.coerceIn(0, guidance.total),
+                    maxProgress = guidance.total,
+                    objectiveText = guidance.objectiveText
+                )
+            }
+        }
+
         _hudState.value = _hudState.value.copy(
             mapId = currentMapId,
             mapDisplayName = currentMapId.displayName,
@@ -1840,7 +2160,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             interactionPrompt = computeInteractionPrompt(),
             encounterHint = computeEncounterHint(),
             activeQuestTitle = activeMain?.title ?: "Explore Lugunica",
-            activeQuestObjective = activeMain?.objectiveText ?: "Speak to citizens or travel east.",
+            activeQuestObjective = guidance.objectiveText,
             bossName = boss?.name,
             bossHp = boss?.hp ?: 0,
             bossMaxHp = boss?.maxHp ?: 0,
@@ -1867,7 +2187,17 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             dodgeUnlocked = "DODGE" in unlockedMech,
             magicUnlocked = "MAGIC" in unlockedMech,
             partySwitchUnlocked = "PARTY" in unlockedMech,
-            emiliaNameKnown = isEmiliaNameKnown()
+            emiliaNameKnown = isEmiliaNameKnown(),
+            storyStep = guidance.step,
+            storyStepTotal = guidance.total,
+            storyChapterLabel = guidance.chapterLabel,
+            waypointMapId = guidance.targetMapId,
+            waypointX = guidance.targetX,
+            waypointY = guidance.targetY,
+            waypointLabel = guidance.targetLabel,
+            waypointNpcId = guidance.targetNpcId,
+            waypointPortalId = guidance.targetPortalId,
+            waypointCrossMapHint = guidance.crossMapHint
         )
     }
 

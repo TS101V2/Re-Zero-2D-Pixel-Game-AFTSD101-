@@ -403,48 +403,174 @@ private fun InventoryTab(hud: HudUiState, onUseItem: (String) -> Unit) {
 
 @Composable
 private fun QuestsAndLoopsTab(hud: HudUiState) {
+    val completedStep = if (hud.loopCount > 1 || hud.currentArc > 1) {
+        NarrativeDatabase.arc1StoryBeats.size
+    } else {
+        NarrativeDatabase.currentLoop1StoryStep(hud.worldFlags)
+    }
+    val activeBeatStep = (completedStep + 1).coerceAtMost(NarrativeDatabase.arc1StoryBeats.size)
+
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LazyColumn(modifier = Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(hud.quests) { q ->
-                RetroPixelBox(
-                    borderColor = if (q.status == QuestStatus.COMPLETED) EmeraldCrest else RetroPixelGold,
-                    contentPadding = PaddingValues(12.dp)
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(q.title.uppercase(), style = MaterialTheme.typography.titleSmall, color = RetroPixelGold)
-                            Text(
-                                if (q.status == QuestStatus.COMPLETED) "CLEAR" else "ACTIVE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (q.status == QuestStatus.COMPLETED) EmeraldCrest else EmiliaIce
-                            )
+        // Left: 13-Step Chapter 1 Story Mode Checklist
+        RetroPixelBox(
+            modifier = Modifier
+                .weight(1.25f)
+                .fillMaxHeight()
+                .testTag("story_mode_checklist"),
+            borderColor = RetroPixelGold,
+            contentPadding = PaddingValues(10.dp)
+        ) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "STORY MODE • CH.1",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = RetroPixelGold
+                        )
+                        Text(
+                            "$completedStep / ${NarrativeDatabase.arc1StoryBeats.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (completedStep >= NarrativeDatabase.arc1StoryBeats.size) EmeraldCrest else EmiliaIce
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "CURRENT: ${hud.activeQuestObjective}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EmiliaIce
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                items(NarrativeDatabase.arc1StoryBeats) { beat ->
+                    val isDone = beat.step <= completedStep
+                    val isActive = !isDone && beat.step == activeBeatStep && hud.loopCount == 1 && hud.currentArc == 1
+                    val borderCol = when {
+                        isDone -> EmeraldCrest
+                        isActive -> RetroPixelGold
+                        else -> Color(0xFF33436E)
+                    }
+                    val bgCol = when {
+                        isActive -> Color(0x552B3B78)
+                        isDone -> Color(0x33103228)
+                        else -> Color(0x220A1228)
+                    }
+                    val badge = when {
+                        isDone -> "✓"
+                        isActive -> "▶"
+                        else -> "•"
+                    }
+                    val titleCol = when {
+                        isDone -> EmeraldCrest
+                        isActive -> RetroPixelGold
+                        else -> Color(0xFF8B99BE)
+                    }
+                    val subtitleCol = when {
+                        isActive -> Color.White
+                        isDone -> Color(0xFFB5E3D2)
+                        else -> Color(0xFF6B789B)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bgCol, RoundedCornerShape(3.dp))
+                            .border(1.dp, borderCol, RoundedCornerShape(3.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = titleCol
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${beat.step}. ${beat.title.uppercase()}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = titleCol
+                                )
+                                Text(
+                                    text = beat.mapHint.displayName.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = subtitleCol
+                                )
+                            }
+                            if (isActive || isDone) {
+                                Text(
+                                    text = beat.shortObjective,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subtitleCol
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(q.description, style = MaterialTheme.typography.bodySmall, color = Color.White)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("▶ ${q.objectiveText}", style = MaterialTheme.typography.labelMedium, color = EmiliaIce)
                     }
                 }
             }
         }
 
-        RetroPixelBox(
-            modifier = Modifier.weight(0.9f).fillMaxHeight(),
-            borderColor = SatellaViolet,
-            contentPadding = PaddingValues(12.dp)
+        // Right: Active Quests & Return by Death Loop Log
+        Column(
+            modifier = Modifier
+                .weight(0.95f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    Text("RETURN BY DEATH LOG", style = MaterialTheme.typography.titleSmall, color = SatellaViolet)
-                    Text("LOOP #${hud.loopCount} • DEATHS: ${hud.totalDeaths}", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                }
-                if (hud.persistentMemory.bossPatternsLearned.isNotEmpty()) {
-                    item {
-                        Text("INTEL: Elsa's coat blocks 1 magic hit.", style = MaterialTheme.typography.bodySmall, color = EmiliaIce)
+            LazyColumn(
+                modifier = Modifier.weight(1.1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(hud.quests) { q ->
+                    RetroPixelBox(
+                        borderColor = if (q.status == QuestStatus.COMPLETED) EmeraldCrest else RetroPixelGold,
+                        contentPadding = PaddingValues(10.dp)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(q.title.uppercase(), style = MaterialTheme.typography.labelLarge, color = RetroPixelGold)
+                                Text(
+                                    if (q.status == QuestStatus.COMPLETED) "CLEAR" else "ACTIVE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (q.status == QuestStatus.COMPLETED) EmeraldCrest else EmiliaIce
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(q.description, style = MaterialTheme.typography.bodySmall, color = Color.White)
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text("▶ ${q.objectiveText}", style = MaterialTheme.typography.labelSmall, color = EmiliaIce)
+                        }
                     }
                 }
-                items(hud.persistentMemory.pastLoopDeathCauses) { cause ->
-                    Text("• $cause", style = MaterialTheme.typography.bodySmall, color = CrimsonBlood)
+            }
+
+            RetroPixelBox(
+                modifier = Modifier
+                    .weight(0.9f)
+                    .fillMaxWidth(),
+                borderColor = SatellaViolet,
+                contentPadding = PaddingValues(10.dp)
+            ) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        Text("RETURN BY DEATH LOG", style = MaterialTheme.typography.titleSmall, color = SatellaViolet)
+                        Text("LOOP #${hud.loopCount} • DEATHS: ${hud.totalDeaths}", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    }
+                    if (hud.persistentMemory.bossPatternsLearned.isNotEmpty()) {
+                        item {
+                            Text("INTEL: Elsa's coat blocks 1 magic hit.", style = MaterialTheme.typography.bodySmall, color = EmiliaIce)
+                        }
+                    }
+                    items(hud.persistentMemory.pastLoopDeathCauses) { cause ->
+                        Text("• $cause", style = MaterialTheme.typography.bodySmall, color = CrimsonBlood)
+                    }
                 }
             }
         }
