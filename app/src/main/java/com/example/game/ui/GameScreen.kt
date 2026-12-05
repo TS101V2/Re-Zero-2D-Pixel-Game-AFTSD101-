@@ -48,8 +48,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -73,6 +76,7 @@ import com.example.game.engine.GameBalance
 import com.example.game.engine.GameEngine
 import com.example.game.model.GameSettings
 import com.example.game.model.HudUiState
+import com.example.game.model.ItemCategory
 import com.example.game.model.PlayableCharacterId
 import com.example.game.model.PlayerCombatInput
 import com.example.game.model.ScreenRoute
@@ -642,54 +646,30 @@ private fun GamePlayScreen(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (!leftHanded) {
-                            AnimatedVisibility(visible = hud.dodgeUnlocked) {
-                                ActionSquareButton(
-                                    icon = Icons.AutoMirrored.Filled.DirectionsRun,
-                                    label = "Dodge",
-                                    tint = EmeraldCrest,
-                                    sizeDp = 50,
-                                    testTag = "dodge_button",
-                                    onClick = { engine.triggerDodge() },
-                                    modifier = Modifier.padding(bottom = 12.dp)
-                                )
-                            }
+                    AnimatedVisibility(visible = hud.combatUnlocked) {
+                        val magicProvider = MagicButtonProvider(
+                            isLocked = hud.magicLocked,
+                            label = hud.magicSpellLabel,
+                            cooldownRatio = hud.specialCooldownRatio,
+                            lowFlash = hud.magicLowFlash
+                        )
+                        val healCount = remember(hud.inventory) {
+                            hud.inventory
+                                .filter { it.category == ItemCategory.CONSUMABLE && it.healHp > 0 }
+                                .sumOf { it.quantity }
                         }
-
-                        AnimatedVisibility(visible = hud.combatUnlocked) {
-                            val magicProvider = MagicButtonProvider(
-                                isLocked = hud.magicLocked,
-                                label = hud.magicSpellLabel,
-                                cooldownRatio = hud.specialCooldownRatio,
-                                lowFlash = hud.magicLowFlash
-                            )
-                            ActionRingOverlay(
-                                hud = hud,
-                                magicProvider = magicProvider,
-                                leftHanded = leftHanded,
-                                availableWidthDp = availW,
-                                onInput = { input -> engine.handleCombatInput(input) },
-                                onSetBlocking = { blocking -> engine.setBlocking(blocking) }
-                            )
-                        }
-
-                        if (leftHanded) {
-                            AnimatedVisibility(visible = hud.dodgeUnlocked) {
-                                ActionSquareButton(
-                                    icon = Icons.AutoMirrored.Filled.DirectionsRun,
-                                    label = "Dodge",
-                                    tint = EmeraldCrest,
-                                    sizeDp = 50,
-                                    testTag = "dodge_button",
-                                    onClick = { engine.triggerDodge() },
-                                    modifier = Modifier.padding(bottom = 12.dp)
-                                )
-                            }
-                        }
+                        ActionRingOverlay(
+                            hud = hud,
+                            magicProvider = magicProvider,
+                            leftHanded = leftHanded,
+                            availableWidthDp = availW,
+                            onInput = { input -> engine.handleCombatInput(input) },
+                            onSetBlocking = { blocking -> engine.setBlocking(blocking) },
+                            onDodge = { engine.triggerDodge() },
+                            onQuickHeal = { engine.quickUseHealingItem() },
+                            healItemCount = healCount,
+                            dodgeUnlocked = hud.dodgeUnlocked
+                        )
                     }
                 }
             }
@@ -844,9 +824,9 @@ private fun VirtualJoystick(
 
     Box(
         modifier = modifier
-            .size(120.dp)
+            .size(126.dp)
             .pointerInput(Unit) {
-                val maxR = size.width / 2f - 22f
+                val maxR = size.width / 2f - 28f
                 detectDragGestures(
                     onDragEnd = {
                         knobOffset = Offset.Zero
@@ -874,14 +854,104 @@ private fun VirtualJoystick(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val outerR = size.width / 2f - 4f
-            drawCircle(Color(0xB80A1436), radius = outerR, center = center)
-            drawCircle(
-                RetroPixelRim.copy(alpha = 0.8f),
-                radius = outerR,
-                center = center,
-                style = Stroke(width = 3.5f)
+            val inkDark = Color(0xFF0C0E14)
+            val bezelGray = Color(0xC97D8492)
+            val padFill = Color(0xBA24272F)
+            val knobWhite = Color(0xFFF6F7FA)
+
+            // Soft drop shadow
+            drawCircle(Color(0x66000000), radius = outerR + 3f, center = Offset(center.x, center.y + 3f))
+            // Thick silver-gray outer bezel ring
+            drawCircle(padFill, radius = outerR, center = center)
+            drawCircle(bezelGray, radius = outerR - 3.5f, center = center, style = Stroke(width = 7.0f))
+            // Crisp dark ink outer & inner hairline borders around bezel
+            drawCircle(inkDark, radius = outerR, center = center, style = Stroke(width = 2.0f))
+            drawCircle(inkDark.copy(alpha = 0.8f), radius = outerR - 7.5f, center = center, style = Stroke(width = 2.0f))
+
+            // Four subtle inward/outward cardinal notch triangles (N, S, E, W) on outer ring
+            val notchCol = Color(0xFF474C57)
+            val tipDist = outerR - 11.5f
+            val baseDist = outerR - 2.2f
+            val halfSpan = 8.5f
+            val notches = Path().apply {
+                // North
+                moveTo(center.x - halfSpan, center.y - baseDist)
+                lineTo(center.x, center.y - tipDist)
+                lineTo(center.x + halfSpan, center.y - baseDist)
+                close()
+                // South
+                moveTo(center.x - halfSpan, center.y + baseDist)
+                lineTo(center.x, center.y + tipDist)
+                lineTo(center.x + halfSpan, center.y + baseDist)
+                close()
+                // West
+                moveTo(center.x - baseDist, center.y - halfSpan)
+                lineTo(center.x - tipDist, center.y)
+                lineTo(center.x - baseDist, center.y + halfSpan)
+                close()
+                // East
+                moveTo(center.x + baseDist, center.y - halfSpan)
+                lineTo(center.x + tipDist, center.y)
+                lineTo(center.x + baseDist, center.y + halfSpan)
+                close()
+            }
+            drawPath(notches, color = notchCol)
+
+            // Four crisp bright cardinal indicator chevrons just inside bezel
+            val triCol = Color(0xFFB5BCC9)
+            val tTip = outerR - 1.8f
+            val tBase = outerR - 7.8f
+            val tSpan = 4.2f
+            val ptrs = Path().apply {
+                moveTo(center.x - tSpan, center.y - tBase)
+                lineTo(center.x, center.y - tTip)
+                lineTo(center.x + tSpan, center.y - tBase)
+                close()
+                moveTo(center.x - tSpan, center.y + tBase)
+                lineTo(center.x, center.y + tTip)
+                lineTo(center.x + tSpan, center.y + tBase)
+                close()
+                moveTo(center.x - tBase, center.y - tSpan)
+                lineTo(center.x - tTip, center.y)
+                lineTo(center.x - tBase, center.y + tSpan)
+                close()
+                moveTo(center.x + tBase, center.y - tSpan)
+                lineTo(center.x + tTip, center.y)
+                lineTo(center.x + tBase, center.y + tSpan)
+                close()
+            }
+            drawPath(ptrs, color = triCol)
+
+            // Bright white circular thumb knob with crisp dark outline & 4-way pixel D-pad cross
+            val kc = center + knobOffset
+            val knobR = size.width * 0.195f
+            drawCircle(Color(0x70000000), radius = knobR + 2.5f, center = Offset(kc.x, kc.y + 2.5f))
+            drawCircle(inkDark, radius = knobR + 2.2f, center = kc)
+            drawCircle(knobWhite, radius = knobR, center = kc)
+
+            // Dark 4-way pixel D-pad cross inside thumb knob
+            val armThick = knobR * 0.44f
+            val armLen = knobR * 1.48f
+            drawRoundRect(
+                color = Color(0xFF1F232B),
+                topLeft = Offset(kc.x - armThick / 2f, kc.y - armLen / 2f),
+                size = Size(armThick, armLen),
+                cornerRadius = CornerRadius(2f, 2f)
             )
-            drawCircle(RetroPixelGold, radius = 20f, center = center + knobOffset)
+            drawRoundRect(
+                color = Color(0xFF1F232B),
+                topLeft = Offset(kc.x - armLen / 2f, kc.y - armThick / 2f),
+                size = Size(armLen, armThick),
+                cornerRadius = CornerRadius(2f, 2f)
+            )
+            // Small white center pip & tiny directional pips inside D-pad cross
+            drawCircle(knobWhite, radius = knobR * 0.11f, center = kc)
+            val pipOff = knobR * 0.50f
+            val pipR = knobR * 0.08f
+            drawCircle(knobWhite, radius = pipR, center = Offset(kc.x, kc.y - pipOff))
+            drawCircle(knobWhite, radius = pipR, center = Offset(kc.x, kc.y + pipOff))
+            drawCircle(knobWhite, radius = pipR, center = Offset(kc.x - pipOff, kc.y))
+            drawCircle(knobWhite, radius = pipR, center = Offset(kc.x + pipOff, kc.y))
         }
     }
 }

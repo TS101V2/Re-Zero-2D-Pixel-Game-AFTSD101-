@@ -140,8 +140,16 @@ fun WorldCanvasView(
                     }
                 }
 
-                // 2. Ground Rugs, Portals & Pounce Landing Shadows (drawn beneath characters/props)
-                val mapProps = engine.props.filter { it.mapId == engine.currentMapId }
+                // 2. Ground Rugs, Portals & Pounce Landing Shadows (frustum-culled for huge plaza performance)
+                val camCenterX = camX + visibleWorldW * 0.5f
+                val camCenterY = camY + visibleWorldH * 0.5f
+                val cullHalfW = visibleWorldW * 0.65f + 160f
+                val cullHalfH = visibleWorldH * 0.65f + 220f
+                val mapProps = engine.props.filter {
+                    it.mapId == engine.currentMapId &&
+                        abs(it.x - camCenterX) <= cullHalfW &&
+                        abs(it.y - camCenterY) <= cullHalfH
+                }
                 for (prop in mapProps) {
                     if (prop.type == PropType.RUG_CARPET) {
                         val rugBmp = PixelArtSprites.getPropSprite(prop.type, prop.opened, tileAnimFrame)
@@ -210,6 +218,19 @@ fun WorldCanvasView(
                     val p = prop
                     renderList.add(RenderEntry(p.y) {
                         drawSpriteProp(p, tileAnimFrame, engine.worldAnimTime)
+                        if (p.shopId != null && hypot(p.x - engine.player.x, p.y - engine.player.y) <= 155f) {
+                            val tagY = p.y - 68f
+                            drawContext.canvas.nativeCanvas.save()
+                            drawContext.canvas.nativeCanvas.scale(0.32f, 0.32f, p.x, tagY)
+                            labelPaint.color = android.graphics.Color.argb(245, 255, 232, 140)
+                            drawContext.canvas.nativeCanvas.drawText(
+                                p.label.uppercase(),
+                                p.x,
+                                tagY,
+                                labelPaint
+                            )
+                            drawContext.canvas.nativeCanvas.restore()
+                        }
                     })
                 }
 
@@ -342,21 +363,41 @@ fun WorldCanvasView(
                             tintHex = e.tintHex
                         )
 
-                        // Overhead compact HP bar
-                        if (e.hp < e.maxHp || e.archetype == EnemyArchetype.ELSA_BOSS || e.archetype == EnemyArchetype.WOLGARM_ALPHA) {
+                        // Overhead compact HP bar (always shown on bosses & elite high-HP Loop 1 thugs)
+                        val isEliteThug = e.maxHp >= 1000 && e.archetype != EnemyArchetype.ELSA_BOSS
+                        if (e.hp < e.maxHp || e.archetype == EnemyArchetype.ELSA_BOSS || e.archetype == EnemyArchetype.WOLGARM_ALPHA || isEliteThug) {
                             val ratio = (e.hp.toFloat() / e.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            val barW = if (e.archetype == EnemyArchetype.ELSA_BOSS || e.archetype == EnemyArchetype.WOLGARM_ALPHA) 34f else 28f
-                            val barY = e.y - targetH - e.airborneZ - 5f
-                            drawRect(Color(0xCC140E1C), Offset(e.x - barW / 2f, barY), Size(barW, 3.6f))
+                            val barW = when {
+                                e.archetype == EnemyArchetype.ELSA_BOSS || e.archetype == EnemyArchetype.WOLGARM_ALPHA -> 36f
+                                isEliteThug -> 38f
+                                else -> 28f
+                            }
+                            val barH = if (isEliteThug) 4.4f else 3.6f
+                            val barY = e.y - targetH - e.airborneZ - 6f
+                            drawRect(Color(0xDD140E1C), Offset(e.x - barW / 2f - 0.8f, barY - 0.8f), Size(barW + 1.6f, barH + 1.6f))
                             drawRect(
-                                when (e.archetype) {
-                                    EnemyArchetype.ELSA_BOSS -> Color(0xFFA855F7)
-                                    EnemyArchetype.WOLGARM_ALPHA -> Color(0xFFFF8833)
+                                when {
+                                    e.archetype == EnemyArchetype.ELSA_BOSS -> Color(0xFFA855F7)
+                                    e.archetype == EnemyArchetype.WOLGARM_ALPHA -> Color(0xFFFF8833)
+                                    isEliteThug -> Color(0xFFD92B4B)
                                     else -> Color(0xFFE0485A)
                                 },
                                 Offset(e.x - barW / 2f, barY),
-                                Size(barW * ratio, 3.6f)
+                                Size(barW * ratio, barH)
                             )
+                            if (isEliteThug) {
+                                drawRect(
+                                    Color(0xFFFFD84D),
+                                    Offset(e.x - barW / 2f - 0.8f, barY - 0.8f),
+                                    Size(barW + 1.6f, barH + 1.6f),
+                                    style = Stroke(width = 0.7f)
+                                )
+                                drawContext.canvas.nativeCanvas.save()
+                                drawContext.canvas.nativeCanvas.scale(0.27f, 0.27f, e.x, barY - 2.5f)
+                                labelPaint.color = android.graphics.Color.argb(248, 255, 224, 118)
+                                drawContext.canvas.nativeCanvas.drawText("${e.name}  ${e.hp}/${e.maxHp}", e.x, barY - 2.5f, labelPaint)
+                                drawContext.canvas.nativeCanvas.restore()
+                            }
                         }
 
                         // Elsa taunt speech bubble (or mini-boss callout)
@@ -1286,9 +1327,16 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
             sin(worldAnimTime * 1.8f + prop.x * 0.05f) * 1.15f
         } else 0f
 
-        val tint = if (prop.type == PropType.STALL_POTION) {
-            ColorFilter.tint(Color(0x2236D6E8), BlendMode.SrcAtop)
-        } else null
+        val tint = when (prop.shopId) {
+            "bazaar_apothecary" -> ColorFilter.tint(Color(0x2836D6E8), BlendMode.SrcAtop)
+            "plaza_armory" -> ColorFilter.tint(Color(0x2C9EB0C7), BlendMode.SrcAtop)
+            "plaza_bakery" -> ColorFilter.tint(Color(0x2CF5B642), BlendMode.SrcAtop)
+            "plaza_curio" -> ColorFilter.tint(Color(0x2CA864F5), BlendMode.SrcAtop)
+            "plaza_tea" -> ColorFilter.tint(Color(0x2838D98A), BlendMode.SrcAtop)
+            else -> if (prop.type == PropType.STALL_POTION) {
+                ColorFilter.tint(Color(0x2236D6E8), BlendMode.SrcAtop)
+            } else null
+        }
 
         withTransform({
             translate(prop.x, prop.y)

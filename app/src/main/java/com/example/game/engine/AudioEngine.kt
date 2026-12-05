@@ -227,6 +227,10 @@ class AudioEngine {
 
     fun playSfx(kind: String) {
         if (!sfxEnabled || sfxVolume <= 0.01f) return
+        if (kind == "rbd_sting" || kind == "rbd") {
+            playReturnByDeathCue()
+            return
+        }
         val now = System.currentTimeMillis()
         when (kind) {
             "step", "dialogue" -> {
@@ -321,6 +325,142 @@ class AudioEngine {
                 }
             } catch (_: Throwable) {
                 // Ignore transient emulator audio errors
+            } finally {
+                runCatching { track?.release() }
+                sfxSemaphore.release()
+            }
+        }
+    }
+
+    /**
+     * Synthesizes a distinctive ~2.35s "Return by Death" audio cue combining:
+     * 1. Heart-clutch sub-bass double-thump ("lub-DUB") + sharp glass/reality crack
+     * 2. Eerie Re:Zero-inspired dissonant descending choral trill ("Call of the Witch" vibe)
+     * 3. Reverse-time gated tape-rewind pitch sweep fading into hollow silence.
+     */
+    fun playReturnByDeathCue() {
+        if (!sfxEnabled || sfxVolume <= 0.01f) return
+        if (!sfxSemaphore.tryAcquire()) return
+
+        scope.launch {
+            var track: AudioTrack? = null
+            try {
+                val durMs = 2350
+                val count = (sampleRate * durMs) / 1000
+                val buf = ShortArray(count)
+                val vol = (sfxVolume * 0.56f).coerceIn(0f, 0.85f)
+                val rng = Random(0x5A7E11A)
+                var lpNoise = 0.0
+                var hpPrev = 0.0
+                var choirPhaseA = 0.0
+                var choirPhaseB = 0.0
+                var choirPhaseC = 0.0
+                var rewindPhase = 0.0
+
+                for (i in 0 until count) {
+                    val t = i.toDouble() / sampleRate
+                    val rawN = rng.nextDouble() * 2.0 - 1.0
+                    lpNoise = lpNoise * 0.84 + rawN * 0.16
+                    val hpNoise = rawN - hpPrev * 0.92
+                    hpPrev = rawN
+
+                    // 1. Sub-bass heart-clutch double thump (0.00s & 0.24s) + reality drop
+                    val thump1 = if (t < 0.22) {
+                        val f = 78.0 * exp(-12.0 * t) + 32.0
+                        sin(2.0 * PI * f * t) * exp(-11.0 * t) * 0.95
+                    } else 0.0
+                    val thump2 = if (t in 0.24..0.68) {
+                        val lt = t - 0.24
+                        val f = 92.0 * exp(-9.5 * lt) + 28.0
+                        sin(2.0 * PI * f * lt) * exp(-7.2 * lt) * 1.15
+                    } else 0.0
+                    // Sharp fracture crack at 0.24s
+                    val crack = if (t in 0.24..0.44) {
+                        val lt = t - 0.24
+                        hpNoise * exp(-26.0 * lt) * 0.52 +
+                            sin(2.0 * PI * 2180.0 * lt) * exp(-34.0 * lt) * 0.22
+                    } else 0.0
+
+                    // 2. Haunting dissonant vocal-formant trill (0.32s .. 1.92s)
+                    val choir = if (t in 0.32..1.98) {
+                        val lt = t - 0.32
+                        val stepEnv = (1.0 - exp(-22.0 * lt)) * exp(-1.15 * lt)
+                        // Signature 3-pulse eerie haunting pitch steps (Eb5 -> D5 -> Bb4 -> A4 micro-dip)
+                        val baseNote = when {
+                            lt < 0.36 -> 622.25 // Eb5
+                            lt < 0.72 -> 587.33 // D5
+                            lt < 1.08 -> 554.37 // C#5 dissonant squeeze
+                            else -> 466.16 * exp(-0.18 * (lt - 1.08)) // sagging Bb4 drop
+                        }
+                        val pulseGate = 0.62 + 0.38 * sin(2.0 * PI * 7.8 * lt)
+                        val vibrato = 1.0 + 0.022 * sin(2.0 * PI * 6.4 * lt)
+                        val fA = baseNote * vibrato
+                        val fB = baseNote * 1.009 * (1.0 - 0.015 * sin(2.0 * PI * 5.3 * lt)) // eerie chorus detune
+                        val fC = baseNote * 0.5 * 0.996 // hollow octave-below moan
+                        choirPhaseA += 2.0 * PI * fA / sampleRate
+                        choirPhaseB += 2.0 * PI * fB / sampleRate
+                        choirPhaseC += 2.0 * PI * fC / sampleRate
+                        // Formant-ish "eee/ahh" timbre via harmonic weighting
+                        val voiceA = sin(choirPhaseA) + 0.42 * sin(choirPhaseA * 2.0) + 0.28 * sin(choirPhaseA * 3.0)
+                        val voiceB = sin(choirPhaseB) + 0.36 * sin(choirPhaseB * 2.0) + 0.18 * sin(choirPhaseB * 5.0)
+                        val voiceC = sin(choirPhaseC) + 0.25 * sin(choirPhaseC * 3.0)
+                        tanh((voiceA * 0.44 + voiceB * 0.38 + voiceC * 0.42) * 1.15) * stepEnv * pulseGate * 0.48
+                    } else 0.0
+
+                    // 3. Reverse-time gated whoosh & snap (1.35s .. 2.32s)
+                    val rewind = if (t in 1.35..2.32) {
+                        val rp = (t - 1.35) / 0.97
+                        val revEnv = (rp * rp) * (if (rp > 0.90) (1.0 - rp) * 10.0 else 1.0)
+                        val fRev = 160.0 * exp(2.35 * rp)
+                        rewindPhase += 2.0 * PI * fRev / sampleRate
+                        val stutter = if (((t * 28.0).toInt() and 1) == 0) 1.0 else 0.45
+                        (sin(rewindPhase) * 0.55 + lpNoise * 0.65) * revEnv * stutter * 0.44
+                    } else 0.0
+
+                    // Dark ambient miasma drone underneath entire cue
+                    val droneEnv = (1.0 - exp(-8.0 * t)) * exp(-0.85 * t)
+                    val drone = (sin(2.0 * PI * 55.0 * t) + 0.5 * sin(2.0 * PI * 58.27 * t) + lpNoise * 0.35) * droneEnv * 0.26
+
+                    val mixed = tanh((thump1 + thump2 + crack + choir + rewind + drone) * 0.92)
+                    buf[i] = (mixed * vol * Short.MAX_VALUE).toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+
+                val minBuf = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(buf.size * 2)
+
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+
+                if (track.state == AudioTrack.STATE_INITIALIZED) {
+                    track.write(buf, 0, buf.size)
+                    track.play()
+                    delay(durMs.toLong() + 80L)
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.stop()
+                    }
+                }
+            } catch (_: Throwable) {
+                // Gracefully ignore transient audio errors
             } finally {
                 runCatching { track?.release() }
                 sfxSemaphore.release()

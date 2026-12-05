@@ -257,7 +257,8 @@ data class WorldProp(
     val rewardCoins: Int = 0,
     val infoText: String? = null,
     val angle: PropAngle = PropAngle.ISO_SW,
-    val variant: Int = 0
+    val variant: Int = 0,
+    val shopId: String? = null
 )
 
 data class CombatEffect(

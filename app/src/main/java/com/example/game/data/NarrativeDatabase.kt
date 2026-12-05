@@ -162,9 +162,9 @@ object NarrativeDatabase {
             val nextMap = nextHopMap(currentMapId, destMap) ?: destMap
             val p = portalTo(currentMapId, nextMap)
             val fallbackPos = when (currentMapId to nextMap) {
-                MapId.ROYAL_PLAZA to MapId.BACK_ALLEY -> 32f to 304f
-                MapId.ROYAL_PLAZA to MapId.FOREST_PATH -> 984f to 304f
-                MapId.ROYAL_PLAZA to MapId.CAPITAL_INN -> 544f to 114f
+                MapId.ROYAL_PLAZA to MapId.BACK_ALLEY -> 48f to 768f
+                MapId.ROYAL_PLAZA to MapId.FOREST_PATH -> 1984f to 768f
+                MapId.ROYAL_PLAZA to MapId.CAPITAL_INN -> 608f to 448f
                 MapId.CAPITAL_INN to MapId.ROYAL_PLAZA -> 320f to 464f
                 MapId.BACK_ALLEY to MapId.ROYAL_PLAZA -> 864f to 288f
                 MapId.BACK_ALLEY to MapId.SLUMS_DISTRICT -> 480f to 592f
@@ -218,7 +218,7 @@ object NarrativeDatabase {
             val step = currentLoop1StoryStep(worldFlags)
             return when {
                 step == 0 -> {
-                    val (km, kx, ky) = npcPos(NpcId.KADOMON, MapId.ROYAL_PLAZA, 448f, 456f)
+                    val (km, kx, ky) = npcPos(NpcId.KADOMON, MapId.ROYAL_PLAZA, 916f, 886f)
                     routeTo(
                         step = 0, total = 13, chapter = "CH.1",
                         objective = "Talk to Kadomon at the Abble Stall to get your bearings.",
@@ -383,6 +383,40 @@ object NarrativeDatabase {
             category = ItemCategory.CONSUMABLE,
             healMp = 50,
             priceCopper = 32
+        ),
+        InventoryItem(
+            id = "butter_brioche",
+            name = "Lugunica Butter Brioche",
+            description = "Warm golden loaf fresh from the SW Morning Bakery. Restores 50 HP.",
+            category = ItemCategory.CONSUMABLE,
+            healHp = 50,
+            priceCopper = 18
+        ),
+        InventoryItem(
+            id = "meat_skewer",
+            name = "Charred Capital Skewer",
+            description = "Hearty spiced street skewer favored by royal guards. Restores 85 HP.",
+            category = ItemCategory.CONSUMABLE,
+            healHp = 85,
+            priceCopper = 34
+        ),
+        InventoryItem(
+            id = "royal_milk_tea",
+            name = "Royal Spiced Milk Tea",
+            description = "Fragrant amber tea brewed with highland cloves. Restores 30 HP & 40 MP.",
+            category = ItemCategory.CONSUMABLE,
+            healHp = 30,
+            healMp = 40,
+            priceCopper = 26
+        ),
+        InventoryItem(
+            id = "stamina_tonic",
+            name = "Alchemist Stamina Tonic",
+            description = "Bright emerald draught distilled in the NW Quarter. Restores 45 HP & 35 MP.",
+            category = ItemCategory.CONSUMABLE,
+            healHp = 45,
+            healMp = 35,
+            priceCopper = 38
         ),
         InventoryItem(
             id = "wooden_club",
@@ -564,6 +598,40 @@ object NarrativeDatabase {
             }
             add(allItems.getValue("wooden_club"))
         }
+        "plaza_armory" -> buildList {
+            add(allItems.getValue("steel_baton"))
+            add(allItems.getValue("knight_buckler_coat"))
+            add(allItems.getValue("worn_leather_jacket"))
+            add(allItems.getValue("iron_pipe"))
+            add(allItems.getValue("wooden_club"))
+            if ("epilogue_completed" in permanentFlags || loop >= 3) {
+                add(allItems.getValue("dragon_sword_replica"))
+            }
+        }
+        "plaza_bakery" -> buildList {
+            add(allItems.getValue("butter_brioche"))
+            add(allItems.getValue("meat_skewer"))
+            add(allItems.getValue("royal_milk_tea"))
+            add(allItems.getValue("abble_fruit"))
+            if (timePhase == TimePhase.MORNING) {
+                add(allItems.getValue("innkeeper_apron"))
+            }
+        }
+        "plaza_curio" -> buildList {
+            add(allItems.getValue("lucky_dragon_coin"))
+            add(allItems.getValue("lugunica_rose_brooch"))
+            add(allItems.getValue("library_flower"))
+            add(allItems.getValue("appa_charm"))
+            add(allItems.getValue("cellphone_talisman"))
+            add(allItems.getValue("stamina_tonic"))
+        }
+        "plaza_tea" -> buildList {
+            add(allItems.getValue("royal_milk_tea"))
+            add(allItems.getValue("stamina_tonic"))
+            add(allItems.getValue("butter_brioche"))
+            add(allItems.getValue("mana_crystal"))
+            add(allItems.getValue("lugunica_rose_brooch"))
+        }
         "rom_fence" -> buildList {
             add(allItems.getValue("wooden_club"))
             add(allItems.getValue("worn_leather_jacket"))
@@ -584,7 +652,11 @@ object NarrativeDatabase {
 
     fun shopDisplayName(shopId: String): String = when (shopId) {
         "kadomon_stand" -> "KADOMON'S ABBLE STAND"
-        "bazaar_apothecary" -> "ROYAL BAZAAR APOTHECARY"
+        "bazaar_apothecary" -> "NW APOTHECARY & ALCHEMY"
+        "plaza_armory" -> "NE ROYAL ARMORY & FORGE"
+        "plaza_bakery" -> "SW LUGUNICA MORNING BAKERY"
+        "plaza_curio" -> "SE ROYAL CURIO & RELICS"
+        "plaza_tea" -> "PLAZA SPICE & TEA STALL"
         "rom_fence" -> "ROM'S LOOT CELLAR FENCE (+5% SELL)"
         else -> "LUGUNICA MERCHANT"
     }
@@ -825,6 +897,43 @@ object NarrativeDatabase {
         )
     }
 
+    /** Secret dialogue when the player beats Ton, Chin & Kan solo in Loop 1 without waiting for rescue! */
+    fun buildAlleySoloVictoryDialogue(emiliaKnown: Boolean): DialogueNode {
+        val speaker = if (emiliaKnown) "Emilia" else "Satella"
+        return DialogueNode(
+            id = "emilia_loop1_solo_victory",
+            lines = listOf(
+                DialogueLine(
+                    speaker, NpcId.EMILIA, emotion = "Astonished",
+                    text = "W-wait... I rushed in to freeze those three thugs, and you already knocked every single one of them out cold by yourself?!"
+                ),
+                DialogueLine(
+                    "Puck", NpcId.PUCK, emotion = "Impressed",
+                    text = "Whoa, Lia! No magic, no sword—just sheer stubborn willpower and a ridiculous tracksuit! You even looted their secret Alley King stash!"
+                ),
+                DialogueLine(
+                    "Subaru Natsuki", isSubaruSpeaking = true, emotion = "Grinning",
+                    text = "Heh... *huff, puff*... Never underestimate seventy-kilo grip strength and pure protagonist grit! I'm Subaru Natsuki. And you are...?"
+                ),
+                DialogueLine(
+                    speaker, NpcId.EMILIA, emotion = "Wary",
+                    text = "...My name is $speaker. Still, let me mend those bruised knuckles—I can't linger long, I'm searching for something desperately important."
+                )
+            ),
+            onFinishWorldFlag = "story_step_7",
+            choices = listOf(
+                DialogueChoice(
+                    id = "e_l1_solo_ask_problem",
+                    text = "Ask what she's searching for (+Secret Respect)",
+                    nextNodeId = "emilia_l1_reveal_problem",
+                    affinityDelta = 15,
+                    healPlayerFull = true,
+                    setWorldFlag = "story_step_7"
+                )
+            )
+        )
+    }
+
     private fun emiliaDialogue(loop: Int, worldFlags: Set<String>, memory: PersistentMemory): DialogueNode {
         val speaker = emiliaLabel(memory)
         if ("epilogue_completed" in memory.permanentFlags || "emilia_name_known" in memory.permanentFlags) {
@@ -887,6 +996,11 @@ object NarrativeDatabase {
 
         // Loop 1 Beats 7, 8 & 9: Subaru meets Emilia ('Satella'), learns about the stolen insignia, offers to help!
         if ("alley_rescued" !in worldFlags && loop == 1) {
+            if ("thugs_beaten_solo" in worldFlags) {
+                return buildAlleySoloVictoryDialogue(
+                    emiliaKnown = "emilia_name_known" in memory.permanentFlags || "epilogue_completed" in memory.permanentFlags
+                )
+            }
             return DialogueNode(
                 id = "emilia_loop1_meet",
                 lines = listOf(

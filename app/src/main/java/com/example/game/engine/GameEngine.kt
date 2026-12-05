@@ -181,6 +181,11 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 if (attackerArch != null) {
                     recordDeathKnowledge(attackerArch)
                 }
+                player.deadTimer = 0.45f
+                screenShakeTimer = 0.45f
+                screenShakeMag = 10f
+                audio.playSfx("heartbeat_low")
+                vibrateMs(GameBalance.HAPTIC_PARRY_MS)
                 _hudState.value = _hudState.value.copy(deathCause = sourceDesc)
             }
         }
@@ -472,6 +477,81 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         syncHud()
     }
 
+    private fun triggerLoop1AlleySoloVictory() {
+        if ("story_step_5" in worldFlags) return
+        worldFlags.addAll(listOf("story_step_5", "story_step_6", "thugs_beaten_solo"))
+        memory = memory.copy(
+            permanentFlags = memory.permanentFlags + "secret_beat_alley_thugs_solo"
+        )
+        alleyFightTimer = 0f
+        joyX = 0f; joyY = 0f; keyMoveX = 0f; keyMoveY = 0f
+        combatController.resetPlayerCombatState(player)
+
+        // Secret Solo-Victory Rewards (persistent legendary gear + huge coin & SP haul!)
+        addItem("alley_king_knuckles", 1)
+        addItem("unbroken_emblem", 1)
+        copperCoins += GameBalance.SECRET_ALLEY_SOLO_COINS
+        awardSkillPoints(
+            PlayableCharacterId.SUBARU,
+            GameBalance.SECRET_ALLEY_SOLO_SP,
+            "Secret: Solo'd the Alley Trio!"
+        )
+        unlockMechanics(
+            setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"),
+            "SECRET CLEAR! Unlocked all core systems!"
+        )
+        updateQuestProgress("side_alley_brawl", 3, 3, "Defeated Ton, Chin & Kan completely solo!")
+
+        // Restore Subaru & burst golden celebration shockwave
+        player.hp = player.maxHp
+        player.mp = player.maxMp
+        player.stamina = player.maxStamina
+        player.guardMeter = player.maxGuardMeter
+        effects.add(
+            CombatEffect(
+                id = System.nanoTime(),
+                kind = "shockwave",
+                x = player.x,
+                y = player.y - 12f,
+                radius = 78f,
+                life = 0.65f,
+                maxLife = 0.65f,
+                colorHex = 0xFFFFD84DL
+            )
+        )
+        screenShakeTimer = 0.28f
+        screenShakeMag = 6f
+        audio.playSfx("skill_unlock")
+        audio.playSfx("coin_sell")
+        vibrateMs(GameBalance.HAPTIC_PARRY_MS)
+
+        // Position astonished Emilia ('Satella') & Puck beside Subaru
+        val map = WorldMaps.getMap(MapId.BACK_ALLEY)
+        val candPositions = listOf(
+            (player.x + 42f) to player.y,
+            (player.x - 42f) to player.y,
+            player.x to (player.y - 38f),
+            480f to 288f
+        )
+        val (ex, ey) = candPositions.firstOrNull { (cx, cy) -> !map.isSolidAtWorld(cx, cy) } ?: (480f to 288f)
+        npcs.firstOrNull { it.id == NpcId.EMILIA }?.apply {
+            mapId = MapId.BACK_ALLEY
+            x = ex; y = ey; homeX = ex; homeY = ey
+            facing = Direction8.fromVector(player.x - ex, player.y - ey, Direction8.W)
+            isMoving = false
+        }
+        npcs.firstOrNull { it.id == NpcId.PUCK }?.apply {
+            mapId = MapId.BACK_ALLEY
+            x = ex + 24f; y = ey - 14f; homeX = ex + 24f; homeY = ey - 14f
+            facing = Direction8.W
+            isMoving = false
+        }
+
+        showToast("★ SECRET REWARD! Solo'd the Alley Trio! +Knuckles, +Emblem, +${GameBalance.SECRET_ALLEY_SOLO_COINS}c, +${GameBalance.SECRET_ALLEY_SOLO_SP} SP!")
+        openDialogue(NarrativeDatabase.buildAlleySoloVictoryDialogue(isEmiliaNameKnown()))
+        syncHud()
+    }
+
     private fun checkLoop1StoryAutoAdvance() {
         if (!isLoop1StoryMode()) return
         if ("kadomon_intro" in worldFlags) {
@@ -544,8 +624,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         } else {
             MapId.ROYAL_PLAZA
         }
-        player.x = if (currentMapId == MapId.ROYAL_PLAZA) 512f else checkpointX
-        player.y = if (currentMapId == MapId.ROYAL_PLAZA) 448f else checkpointY
+        player.x = if (currentMapId == MapId.ROYAL_PLAZA) 1024f else checkpointX
+        player.y = if (currentMapId == MapId.ROYAL_PLAZA) 848f else checkpointY
         player.activeCharacter = PlayableCharacterId.SUBARU
         if (EquipSlot.WEAPON !in player.equipped) {
             player.equipped[EquipSlot.WEAPON] = "fists_placeholder"
@@ -903,14 +983,14 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             reinhardRecruited = "reinhard_recruited" in worldFlags
         )
 
-        // Loop 1 Beat 4 -> Beat 5 scripted defeat -> Beat 6 Emilia Rescue!
+        // Loop 1 Beat 4: Fight Ton, Chin & Kan all the way to 0 HP (Emilia rescues) OR win solo for secret rewards!
         if (isLoop1ScriptedAlleyFight()) {
             alleyFightTimer += dt
             val allThugsDown = enemies
                 .filter { it.id in setOf("thug_ton", "thug_chin", "thug_kan") }
                 .all { it.defeated }
-            if (player.hp <= (player.maxHp * 0.34f).toInt() || alleyFightTimer >= 14f || allThugsDown) {
-                triggerLoop1AlleyBeaten()
+            if (allThugsDown) {
+                triggerLoop1AlleySoloVictory()
                 return
             }
         }
@@ -1201,11 +1281,11 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
             PropType.STALL_ABBLE -> {
                 unlockMechanics(setOf("MENU"))
-                openShop("kadomon_stand")
+                openShop(prop.shopId ?: "kadomon_stand")
             }
             PropType.STALL_POTION -> {
                 unlockMechanics(setOf("MENU"))
-                openShop("bazaar_apothecary")
+                openShop(prop.shopId ?: "bazaar_apothecary")
             }
             PropType.CHEST -> {
                 unlockMechanics(setOf("MENU"), "Satchel Inventory & Quests unlocked!")
@@ -1581,6 +1661,42 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         syncHud()
     }
 
+    /** Consumes the best available HP-restoring consumable from the quick Action Ring potion flask. */
+    fun quickUseHealingItem(): Boolean {
+        val healingItems = inventory.filter { it.category == ItemCategory.CONSUMABLE && it.healHp > 0 && it.quantity > 0 }
+        if (healingItems.isEmpty()) {
+            showToast("No healing items left! Visit Bakery, Abble Stall, or Apothecary.")
+            audio.playSfx("ui_move")
+            return false
+        }
+        val missingHp = (player.maxHp - player.hp).coerceAtLeast(0)
+        if (missingHp <= 0) {
+            showToast("HP is already full!")
+            audio.playSfx("ui_move")
+            return false
+        }
+        // Pick the smallest item that covers missing HP, otherwise the strongest healing item
+        val chosen = healingItems
+            .filter { it.healHp >= missingHp }
+            .minByOrNull { it.healHp }
+            ?: healingItems.maxBy { it.healHp }
+        useInventoryItem(chosen.id)
+        effects.add(
+            CombatEffect(
+                id = System.nanoTime(),
+                kind = "text",
+                x = player.x,
+                y = player.y - 36f,
+                vy = -22f,
+                life = 0.9f,
+                maxLife = 0.9f,
+                label = "+${chosen.healHp} HP",
+                colorHex = 0xFF52F296L
+            )
+        )
+        return true
+    }
+
     // ── SKILL TREE & SPELL LOADOUT (Phase 4) ────────────────────────────────────────
 
     fun unlockSkillNode(nodeId: String) {
@@ -1664,7 +1780,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     private fun merchantNpcForShop(shopId: String): NpcId? = when (shopId) {
         "kadomon_stand" -> NpcId.KADOMON
         "rom_fence" -> NpcId.ROM
-        "bazaar_apothecary" -> NpcId.MERCHANT
+        "bazaar_apothecary", "plaza_armory", "plaza_bakery", "plaza_curio", "plaza_tea" -> NpcId.MERCHANT
         else -> null
     }
 
@@ -2063,8 +2179,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 PropType.DOOR_PORTAL -> nearProp.label
                 PropType.SAVE_CRYSTAL -> "Save & Heal"
                 PropType.NOTICE_BOARD -> "Read Notice Board"
-                PropType.STALL_ABBLE -> "Browse Abble Stall"
-                PropType.STALL_POTION -> "Browse Apothecary"
+                PropType.STALL_ABBLE, PropType.STALL_POTION -> "Browse ${nearProp.label}"
                 else -> null
             }
         }

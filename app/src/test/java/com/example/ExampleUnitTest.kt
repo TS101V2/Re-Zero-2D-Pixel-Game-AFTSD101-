@@ -60,7 +60,7 @@ class ExampleUnitTest {
     assertFalse(plaza.isSolidAtWorld(512f, 448f))
     val fastTravelTargets = listOf(
       Triple(MapId.CAPITAL_INN, 320f, 432f),
-      Triple(MapId.ROYAL_PLAZA, 512f, 448f),
+      Triple(MapId.ROYAL_PLAZA, 1024f, 848f),
       Triple(MapId.BACK_ALLEY, 816f, 288f),
       Triple(MapId.SLUMS_DISTRICT, 480f, 72f),
       Triple(MapId.LOOT_CELLAR, 320f, 428f),
@@ -513,5 +513,132 @@ class ExampleUnitTest {
     assertTrue((grouped[MapId.CAPITAL_INN]?.size ?: 0) >= 20)
     assertTrue((grouped[MapId.FOREST_PATH]?.size ?: 0) >= 30)
     assertTrue((grouped[MapId.ROSWALL_COURTYARD]?.size ?: 0) >= 32)
+  }
+
+  @Test
+  fun royalPlaza_isMassiveMazeWithFullBfsReachabilityToAllCornersStallsAndChests() {
+    val plaza = WorldMaps.getMap(MapId.ROYAL_PLAZA)
+    assertTrue("Plaza width should be >= 60 tiles", plaza.width >= 60)
+    assertTrue("Plaza height should be >= 42 tiles", plaza.height >= 42)
+    assertEquals(plaza.height, plaza.rows.size)
+    for ((y, row) in plaza.rows.withIndex()) {
+      assertEquals("Row $y length mismatch", plaza.width, row.length)
+    }
+
+    val startTx = (1024f / plaza.tileSize).toInt()
+    val startTy = (848f / plaza.tileSize).toInt()
+    assertFalse("Plaza spawn must be walkable", plaza.isSolidAtWorld(1024f, 848f))
+
+    val visited = Array(plaza.height) { BooleanArray(plaza.width) }
+    val queue = ArrayDeque<Pair<Int, Int>>()
+    visited[startTy][startTx] = true
+    queue.add(startTx to startTy)
+    val dirs = arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+    while (queue.isNotEmpty()) {
+      val (cx, cy) = queue.removeFirst()
+      for ((dx, dy) in dirs) {
+        val nx = cx + dx
+        val ny = cy + dy
+        if (nx in 0 until plaza.width && ny in 0 until plaza.height && !visited[ny][nx]) {
+          if (!plaza.isSolidAtWorld(nx * 32f + 16f, ny * 32f + 16f)) {
+            visited[ny][nx] = true
+            queue.add(nx to ny)
+          }
+        }
+      }
+    }
+
+    fun assertReachable(label: String, wx: Float, wy: Float) {
+      val tx = (wx / plaza.tileSize).toInt()
+      val ty = (wy / plaza.tileSize).toInt()
+      assertFalse("$label tile ($tx,$ty) is solid", plaza.isSolidAtWorld(wx, wy))
+      assertTrue("$label at ($wx,$wy) tile ($tx,$ty) is NOT reachable from spawn!", visited[ty][tx])
+    }
+
+    val plazaProps = WorldMaps.initialProps().filter { it.mapId == MapId.ROYAL_PLAZA }
+    assertTrue("Massive plaza should have >= 110 props (has ${plazaProps.size})", plazaProps.size >= 110)
+
+    // All portals reachable
+    for (portal in plazaProps.filter { it.type == PropType.DOOR_PORTAL }) {
+      assertReachable("Portal ${portal.id}", portal.x, portal.y)
+    }
+    // All chests reachable (at least 5 across all corners, palace maze & canal park)
+    val chests = plazaProps.filter { it.type == PropType.CHEST }
+    assertTrue("Expected at least 6 chests in Grand Plaza", chests.size >= 6)
+    for (chest in chests) {
+      assertReachable("Chest ${chest.id}", chest.x, chest.y)
+    }
+    // All 6 distinct market stalls reachable
+    val expectedShops = setOf(
+      "kadomon_stand",
+      "bazaar_apothecary",
+      "plaza_armory",
+      "plaza_bakery",
+      "plaza_curio",
+      "plaza_tea"
+    )
+    val stalls = plazaProps.filter { it.shopId != null }
+    assertEquals(expectedShops, stalls.mapNotNull { it.shopId }.toSet())
+    for (stall in stalls) {
+      assertReachable("Stall ${stall.id} (${stall.shopId})", stall.x, stall.y)
+    }
+    // All plaza NPCs reachable
+    for (npc in WorldMaps.initialNpcs(1, emptySet()).filter { it.mapId == MapId.ROYAL_PLAZA }) {
+      assertReachable("NPC ${npc.id}", npc.x, npc.y)
+    }
+  }
+
+  @Test
+  fun cornerPlazaShops_haveDistinctInventoriesAndDisplayNames() {
+    val shopIds = listOf(
+      "kadomon_stand",
+      "bazaar_apothecary",
+      "plaza_armory",
+      "plaza_bakery",
+      "plaza_curio",
+      "plaza_tea"
+    )
+    val signatures = mutableSetOf<Set<String>>()
+    for (shopId in shopIds) {
+      val items = NarrativeDatabase.getDynamicShopItems(shopId, loop = 1, timePhase = TimePhase.MORNING, permanentFlags = emptySet())
+      assertTrue("Shop $shopId should stock at least 3 items", items.size >= 3)
+      val name = NarrativeDatabase.shopDisplayName(shopId)
+      assertFalse("Shop $shopId needs custom display name", name == "LUGUNICA MERCHANT")
+      signatures.add(items.map { it.id }.toSet())
+    }
+    assertEquals("Every plaza corner shop should offer a distinct stock", shopIds.size, signatures.size)
+  }
+
+  @Test
+  fun loop1AlleyThugs_areNearUnbeatableWithSecretSoloVictoryRewards() {
+    val l1Thugs = WorldMaps.initialEnemies(1, emptySet()).filter {
+      it.id in setOf("thug_ton", "thug_chin", "thug_kan")
+    }
+    assertEquals(3, l1Thugs.size)
+    for (thug in l1Thugs) {
+      assertTrue("Loop 1 ${thug.id} should have >= 1200 HP (was ${thug.maxHp})", thug.maxHp >= 1200)
+    }
+
+    val l2Thugs = WorldMaps.initialEnemies(2, emptySet()).filter {
+      it.id in setOf("thug_ton", "thug_chin", "thug_kan")
+    }
+    assertEquals(3, l2Thugs.size)
+    for (thug in l2Thugs) {
+      assertTrue("Loop 2 ${thug.id} should return to normal HP scaling (was ${thug.maxHp})", thug.maxHp < 300)
+    }
+
+    // Secret solo-victory gear registered in both EquipmentCatalog & NarrativeDatabase.allItems
+    val knuckles = EquipmentCatalog.get("alley_king_knuckles")
+    val emblem = EquipmentCatalog.get("unbroken_emblem")
+    assertNotNull(knuckles)
+    assertNotNull(emblem)
+    assertTrue(knuckles!!.atkBonus >= 12)
+    assertNotNull(NarrativeDatabase.allItems["alley_king_knuckles"])
+    assertNotNull(NarrativeDatabase.allItems["unbroken_emblem"])
+
+    // Pre-reveal solo dialogue calls Emilia "Satella" and chains into emilia_l1_reveal_problem
+    val soloDlg = NarrativeDatabase.buildAlleySoloVictoryDialogue(emiliaKnown = false)
+    assertEquals("Satella", soloDlg.lines.first().speakerName)
+    assertEquals("emilia_l1_reveal_problem", soloDlg.choices.first().nextNodeId)
   }
 }

@@ -871,6 +871,65 @@ object HdPixelTiles {
                 pb.rect(11, 15, 8, 2, 0xFF7B3FE4.toInt())
                 pb.rect(11, 19, 6, 2, 0xFF9C52E0.toInt())
             }
+            "alley_king_knuckles" -> {
+                // Gleaming gold-plated brass knuckles
+                pb.roundedStone(5, 11, 22, 10, 0xFFE9C46A.toInt(), 0xFFFFF3A8.toInt(), 0xFF9C6B1E.toInt(), INK)
+                for (i in 0..3) {
+                    pb.rect(7 + i * 5, 14, 3, 4, 0xFF1A1424.toInt())
+                }
+                pb.rect(8, 21, 16, 4, 0xFF7D4F18.toInt())
+                pb.outlineOpaque(INK)
+            }
+            "unbroken_emblem" -> {
+                // Subaru orange/obsidian crest emblem
+                pb.ellipseShaded(16f, 16f, 10f, 10f, 0xFF202432.toInt(), 0xFF3E465E.toInt(), 0xFF0E1018.toInt(), INK)
+                pb.ellipseShaded(16f, 16f, 6f, 6f, 0xFFF57C2A.toInt(), 0xFFFFC178.toInt(), 0xFFA3420D.toInt(), INK)
+                pb.rect(14, 12, 4, 8, 0xFFFFFFFF.toInt())
+            }
+            "steel_baton", "iron_pipe" -> {
+                val base = if (itemId == "steel_baton") 0xFF9CB4CC.toInt() else 0xFF7D8590.toInt()
+                val hi = if (itemId == "steel_baton") 0xFFE0F0FF.toInt() else 0xFFB4BDC9.toInt()
+                for (i in 0..17) {
+                    pb.ellipseShaded(7f + i, 24f - i, 2.5f, 2.5f, base, hi, 0xFF3D4550.toInt(), INK)
+                }
+                pb.rect(6, 22, 5, 4, 0xFF2A2018.toInt())
+            }
+            "knight_buckler_coat", "worn_leather_jacket", "innkeeper_apron" -> {
+                val (b, h, s) = when (itemId) {
+                    "knight_buckler_coat" -> Triple(0xFF25427A.toInt(), 0xFF4C76C4.toInt(), 0xFF132245.toInt())
+                    "innkeeper_apron" -> Triple(0xFFD9C5A3.toInt(), 0xFFF7EBD5.toInt(), 0xFF8F7B5B.toInt())
+                    else -> Triple(0xFF6B442A.toInt(), 0xFF996642.toInt(), 0xFF3D2414.toInt())
+                }
+                pb.roundedStone(7, 8, 18, 17, b, h, s, INK)
+                pb.rect(14, 10, 4, 13, 0xFFE9C46A.toInt())
+            }
+            "lugunica_rose_brooch", "library_flower" -> {
+                val pet = if (itemId == "library_flower") 0xFFA855F7.toInt() else 0xFFE63960.toInt()
+                val hi = if (itemId == "library_flower") 0xFFE9C8FF.toInt() else 0xFFFF9AB2.toInt()
+                pb.leafCluster(16f, 20f, 6f, 0xFF1F4F27.toInt(), 0xFF398C45.toInt(), 0xFF66C96E.toInt(), 0xFF9DF09E.toInt())
+                pb.ellipseShaded(16f, 13f, 6.5f, 6.5f, pet, hi, 0xFF6E122B.toInt(), INK)
+            }
+            "butter_brioche" -> {
+                pb.ellipseShaded(16f, 18f, 10f, 7f, 0xFFD9953B.toInt(), 0xFFFFD885.toInt(), 0xFF8C5318.toInt(), INK)
+                pb.ellipseShaded(16f, 12f, 5f, 4f, 0xFFE8AD4F.toInt(), 0xFFFFE7A8.toInt(), 0xFF9E6420.toInt(), INK)
+            }
+            "meat_skewer" -> {
+                for (i in 0..18) pb.px(6 + i, 25 - i, 0xFF8C6239.toInt())
+                pb.ellipseShaded(12f, 19f, 4f, 3.5f, 0xFF9E3B28.toInt(), 0xFFD9694B.toInt(), 0xFF5E1D12.toInt(), INK)
+                pb.ellipseShaded(17f, 14f, 4.5f, 3.5f, 0xFF8C3120.toInt(), 0xFFCF5E42.toInt(), 0xFF54180E.toInt(), INK)
+                pb.ellipseShaded(21f, 10f, 3.5f, 3f, 0xFFB04630.toInt(), 0xFFE88061.toInt(), 0xFF692214.toInt(), INK)
+            }
+            "royal_milk_tea", "stamina_tonic" -> {
+                val (liq, hi) = if (itemId == "royal_milk_tea") {
+                    0xFFD4A06A.toInt() to 0xFFFFE6C2.toInt()
+                } else {
+                    0xFF34D399.toInt() to 0xFFA7F3D0.toInt()
+                }
+                pb.roundedStone(10, 12, 12, 13, liq, hi, 0xFF3B2820.toInt(), INK)
+                pb.rect(13, 7, 6, 5, 0xFFDDE6F2.toInt())
+                pb.rect(13, 6, 6, 2, 0xFF8C5A34.toInt())
+                pb.outlineOpaque(INK)
+            }
             else -> {
                 pb.ellipseShaded(16f, 16f, 8f, 8f, 0xFFE9C46A.toInt(), 0xFFFFF0A8.toInt(), 0xFF9C7228.toInt(), INK)
             }

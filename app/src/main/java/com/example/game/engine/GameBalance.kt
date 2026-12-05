@@ -170,6 +170,20 @@ object GameBalance {
     /** Elsa phase-transition "winded" gold vulnerability window (seconds). */
     const val ELSA_WINDED_WINDOW_SEC = 1.50f
 
+    // ── OPENING ALLEY THUGS (LOOP 1 NEAR-UNBEATABLE CHALLENGE) ─────────────────────
+    /** Loop 1 Ton HP — punishing endurance boss-tier brawler unless rescued by Satella. */
+    const val ALLEY_THUG_TON_LOOP1_HP = 1250
+    /** Loop 1 Chin HP — agile high-HP knife thug. */
+    const val ALLEY_THUG_CHIN_LOOP1_HP = 1400
+    /** Loop 1 Kan HP — hulking brute anchor of the trio. */
+    const val ALLEY_THUG_KAN_LOOP1_HP = 1850
+    /** Damage multiplier for Loop 1 alley thugs so reckless brawling drops Subaru fast. */
+    const val ALLEY_THUG_LOOP1_DMG_MULT = 1.65f
+    /** Secret bonus Copper Coins for solo-defeating all 3 opening thugs without Satella. */
+    const val SECRET_ALLEY_SOLO_COINS = 500
+    /** Secret bonus Skill Points for solo-defeating all 3 opening thugs without Satella. */
+    const val SECRET_ALLEY_SOLO_SP = 5
+
     // ── EQUIPMENT & DROPS (Phase 3) ─────────────────────────────────────────────────
     /** Chance for alley thugs to drop an iron_pipe on Loop >= 2. */
     const val DROP_CHANCE_IRON_PIPE = 0.25f

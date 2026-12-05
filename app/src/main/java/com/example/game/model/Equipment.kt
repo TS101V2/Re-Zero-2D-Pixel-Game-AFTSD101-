@@ -153,6 +153,72 @@ object EquipmentCatalog {
             iconKey = "dragon_sword_replica",
             weaponStyle = WeaponStyle.KUKRI,
             loreText = "Reinhard's tongue-in-cheek souvenir. The real Reid chooses its own master."
+        ),
+        // Secret rewards for defeating Ton, Chin & Kan solo without Satella's rescue
+        EquipmentDef(
+            id = "alley_king_knuckles",
+            name = "Alley King's Knuckles",
+            slot = EquipSlot.WEAPON,
+            atkBonus = 12,
+            critChancePct = 22,
+            priceCopper = 450,
+            iconKey = "alley_king_knuckles",
+            weaponStyle = WeaponStyle.FISTS,
+            loreText = "SECRET REWARD: Brass-bound fist wraps earned by defeating Ton, Chin, and Kan alone without magic rescue."
+        ),
+        EquipmentDef(
+            id = "unbroken_emblem",
+            name = "Unbroken Tracksuit Emblem",
+            slot = EquipSlot.ACCESSORY,
+            atkBonus = 4,
+            defBonus = 5,
+            mpBonus = 15,
+            priceCopper = 400,
+            iconKey = "unbroken_emblem",
+            staminaRegenBonus = true,
+            shopDiscountFlag = true,
+            loreText = "SECRET REWARD: Proof of impossible grit—standing tall in the Back Alley when fate demanded you fall."
+        ),
+        // Distinct Royal Plaza corner stall equipment
+        EquipmentDef(
+            id = "steel_baton",
+            name = "Watchman's Steel Baton",
+            slot = EquipSlot.WEAPON,
+            atkBonus = 6,
+            critChancePct = 8,
+            priceCopper = 110,
+            iconKey = "steel_baton",
+            weaponStyle = WeaponStyle.PIPE,
+            loreText = "Tempered baton forged in the northeast Armory Bazaar for Capital patrols."
+        ),
+        EquipmentDef(
+            id = "knight_buckler_coat",
+            name = "Royal Guard Brigandine",
+            slot = EquipSlot.ARMOR,
+            defBonus = 5,
+            priceCopper = 115,
+            iconKey = "knight_buckler_coat",
+            loreText = "Riveted dark-blue mail-lined tunic sold at the northeast Armory corner."
+        ),
+        EquipmentDef(
+            id = "lugunica_rose_brooch",
+            name = "Silver Rose Brooch",
+            slot = EquipSlot.ACCESSORY,
+            defBonus = 2,
+            mpBonus = 18,
+            priceCopper = 92,
+            iconKey = "lugunica_rose_brooch",
+            loreText = "Delicate floral clasp from the southeast Curio & Florist Terrace."
+        ),
+        EquipmentDef(
+            id = "lucky_dragon_coin",
+            name = "Gilded Dragon Coin",
+            slot = EquipSlot.ACCESSORY,
+            critChancePct = 12,
+            priceCopper = 135,
+            iconKey = "lucky_dragon_coin",
+            shopDiscountFlag = true,
+            loreText = "Mint-stamped Volcanica medallion favored by shrewd merchants and duelists."
         )
     ).associateBy { it.id }
 
