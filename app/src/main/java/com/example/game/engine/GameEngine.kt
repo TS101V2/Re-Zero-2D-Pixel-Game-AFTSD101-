@@ -624,8 +624,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         } else {
             MapId.ROYAL_PLAZA
         }
-        player.x = if (currentMapId == MapId.ROYAL_PLAZA) 1024f else checkpointX
-        player.y = if (currentMapId == MapId.ROYAL_PLAZA) 848f else checkpointY
+        player.x = if (currentMapId == MapId.ROYAL_PLAZA) 1536f else checkpointX
+        player.y = if (currentMapId == MapId.ROYAL_PLAZA) 1184f else checkpointY
         player.activeCharacter = PlayableCharacterId.SUBARU
         if (EquipSlot.WEAPON !in player.equipped) {
             player.equipped[EquipSlot.WEAPON] = "fists_placeholder"
@@ -1230,7 +1230,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     }
 
     private fun isInteractiveProp(type: PropType): Boolean = when (type) {
-        PropType.DOOR_PORTAL, PropType.CHEST, PropType.SAVE_CRYSTAL, PropType.NOTICE_BOARD, PropType.STALL_ABBLE, PropType.STALL_POTION -> true
+        PropType.DOOR_PORTAL, PropType.CHEST, PropType.SAVE_CRYSTAL, PropType.NOTICE_BOARD,
+        PropType.STALL_ABBLE, PropType.STALL_POTION,
+        PropType.STALL_CARAVAN_WAGON, PropType.STALL_CANVAS_BOOTH,
+        PropType.STALL_ARMORY_TENT, PropType.STALL_FLORIST_CANOPY -> true
         else -> false
     }
 
@@ -1279,7 +1282,11 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 }
                 warpToMap(target, prop.targetX, prop.targetY)
             }
-            PropType.STALL_ABBLE -> {
+            PropType.STALL_ABBLE,
+            PropType.STALL_CARAVAN_WAGON,
+            PropType.STALL_CANVAS_BOOTH,
+            PropType.STALL_ARMORY_TENT,
+            PropType.STALL_FLORIST_CANOPY -> {
                 unlockMechanics(setOf("MENU"))
                 openShop(prop.shopId ?: "kadomon_stand")
             }
@@ -1780,7 +1787,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     private fun merchantNpcForShop(shopId: String): NpcId? = when (shopId) {
         "kadomon_stand" -> NpcId.KADOMON
         "rom_fence" -> NpcId.ROM
-        "bazaar_apothecary", "plaza_armory", "plaza_bakery", "plaza_curio", "plaza_tea" -> NpcId.MERCHANT
+        "bazaar_apothecary", "plaza_armory", "plaza_bakery", "plaza_curio", "plaza_tea",
+        "plaza_caravan", "plaza_tailor", "plaza_florist", "plaza_provisions" -> NpcId.MERCHANT
         else -> null
     }
 
@@ -2179,7 +2187,9 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 PropType.DOOR_PORTAL -> nearProp.label
                 PropType.SAVE_CRYSTAL -> "Save & Heal"
                 PropType.NOTICE_BOARD -> "Read Notice Board"
-                PropType.STALL_ABBLE, PropType.STALL_POTION -> "Browse ${nearProp.label}"
+                PropType.STALL_ABBLE, PropType.STALL_POTION,
+                PropType.STALL_CARAVAN_WAGON, PropType.STALL_CANVAS_BOOTH,
+                PropType.STALL_ARMORY_TENT, PropType.STALL_FLORIST_CANOPY -> "Browse ${nearProp.label}"
                 else -> null
             }
         }

@@ -162,9 +162,9 @@ object NarrativeDatabase {
             val nextMap = nextHopMap(currentMapId, destMap) ?: destMap
             val p = portalTo(currentMapId, nextMap)
             val fallbackPos = when (currentMapId to nextMap) {
-                MapId.ROYAL_PLAZA to MapId.BACK_ALLEY -> 48f to 768f
-                MapId.ROYAL_PLAZA to MapId.FOREST_PATH -> 1984f to 768f
-                MapId.ROYAL_PLAZA to MapId.CAPITAL_INN -> 608f to 448f
+                MapId.ROYAL_PLAZA to MapId.BACK_ALLEY -> 48f to 1136f
+                MapId.ROYAL_PLAZA to MapId.FOREST_PATH -> 3024f to 1136f
+                MapId.ROYAL_PLAZA to MapId.CAPITAL_INN -> 816f to 912f
                 MapId.CAPITAL_INN to MapId.ROYAL_PLAZA -> 320f to 464f
                 MapId.BACK_ALLEY to MapId.ROYAL_PLAZA -> 864f to 288f
                 MapId.BACK_ALLEY to MapId.SLUMS_DISTRICT -> 480f to 592f
@@ -632,6 +632,33 @@ object NarrativeDatabase {
             add(allItems.getValue("mana_crystal"))
             add(allItems.getValue("lugunica_rose_brooch"))
         }
+        "plaza_caravan" -> buildList {
+            add(allItems.getValue("meat_skewer"))
+            add(allItems.getValue("stamina_tonic"))
+            add(allItems.getValue("lucky_dragon_coin"))
+            add(allItems.getValue("steel_baton"))
+            add(allItems.getValue("mana_crystal"))
+        }
+        "plaza_tailor" -> buildList {
+            add(allItems.getValue("knight_buckler_coat"))
+            add(allItems.getValue("worn_leather_jacket"))
+            add(allItems.getValue("innkeeper_apron"))
+            add(allItems.getValue("lugunica_rose_brooch"))
+        }
+        "plaza_florist" -> buildList {
+            add(allItems.getValue("library_flower"))
+            add(allItems.getValue("lugunica_rose_brooch"))
+            add(allItems.getValue("healing_herb"))
+            add(allItems.getValue("royal_milk_tea"))
+            add(allItems.getValue("appa_charm"))
+        }
+        "plaza_provisions" -> buildList {
+            add(allItems.getValue("meat_skewer"))
+            add(allItems.getValue("butter_brioche"))
+            add(allItems.getValue("abble_fruit"))
+            add(allItems.getValue("healing_herb"))
+            add(allItems.getValue("mana_crystal"))
+        }
         "rom_fence" -> buildList {
             add(allItems.getValue("wooden_club"))
             add(allItems.getValue("worn_leather_jacket"))
@@ -657,6 +684,10 @@ object NarrativeDatabase {
         "plaza_bakery" -> "SW LUGUNICA MORNING BAKERY"
         "plaza_curio" -> "SE ROYAL CURIO & RELICS"
         "plaza_tea" -> "PLAZA SPICE & TEA STALL"
+        "plaza_caravan" -> "CRIMSON CARAVAN WAGON"
+        "plaza_tailor" -> "ROYAL TAILOR & CLOTHIER"
+        "plaza_florist" -> "CYPRESS GARDEN FLORIST"
+        "plaza_provisions" -> "CANAL WHARF PROVISIONS"
         "rom_fence" -> "ROM'S LOOT CELLAR FENCE (+5% SELL)"
         else -> "LUGUNICA MERCHANT"
     }

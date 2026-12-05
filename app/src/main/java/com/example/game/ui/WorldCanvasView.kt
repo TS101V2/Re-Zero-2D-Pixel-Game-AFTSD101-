@@ -143,8 +143,8 @@ fun WorldCanvasView(
                 // 2. Ground Rugs, Portals & Pounce Landing Shadows (frustum-culled for huge plaza performance)
                 val camCenterX = camX + visibleWorldW * 0.5f
                 val camCenterY = camY + visibleWorldH * 0.5f
-                val cullHalfW = visibleWorldW * 0.65f + 160f
-                val cullHalfH = visibleWorldH * 0.65f + 220f
+                val cullHalfW = visibleWorldW * 0.65f + 220f
+                val cullHalfH = visibleWorldH * 0.65f + 280f
                 val mapProps = engine.props.filter {
                     it.mapId == engine.currentMapId &&
                         abs(it.x - camCenterX) <= cullHalfW &&
@@ -708,6 +708,48 @@ fun WorldCanvasView(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(Color(0xFFFFA94D).copy(alpha = 0.26f * lightAlphaScale), Color.Transparent),
+                                    center = c,
+                                    radius = lightRadius
+                                ),
+                                radius = lightRadius,
+                                center = c
+                            )
+                        }
+                        PropType.IRON_STREETLAMP -> {
+                            val flicker = 1f + 0.04f * sin(engine.worldAnimTime * 5f + prop.x)
+                            val lightRadius = (if (isDark) 96f else 48f) * flicker * rainDim
+                            val c = Offset(prop.x, prop.y - 78f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color(0xFFFFDC85).copy(alpha = 0.36f * lightAlphaScale), Color.Transparent),
+                                    center = c,
+                                    radius = lightRadius
+                                ),
+                                radius = lightRadius,
+                                center = c
+                            )
+                        }
+                        PropType.BRAZIER_PILLAR -> {
+                            val flicker = 1f + 0.11f * sin(engine.worldAnimTime * 11f + prop.x + prop.y)
+                            val lightRadius = (if (isDark) 104f else 58f) * flicker * rainDim
+                            val c = Offset(prop.x, prop.y - 54f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color(0xFFFF8C2E).copy(alpha = 0.42f * lightAlphaScale), Color.Transparent),
+                                    center = c,
+                                    radius = lightRadius
+                                ),
+                                radius = lightRadius,
+                                center = c
+                            )
+                        }
+                        PropType.BUILDING_BLACKSMITH_FORGE -> {
+                            val flicker = 1f + 0.10f * sin(engine.worldAnimTime * 10f + prop.x)
+                            val lightRadius = (if (isDark) 118f else 66f) * flicker * rainDim
+                            val c = Offset(prop.x, prop.y - 42f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color(0xFFFF7A29).copy(alpha = 0.38f * lightAlphaScale), Color.Transparent),
                                     center = c,
                                     radius = lightRadius
                                 ),
@@ -1295,47 +1337,79 @@ private fun DrawScope.drawCharacterSprite(
 }
 
 private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimTime: Float) {
-    val spriteImg = PixelArtSprites.getPropSpriteImage(prop.type, prop.angle, prop.variant)
+    val spriteImg = PixelArtSprites.getPropSpriteImage(prop.type, prop.angle, prop.variant, animFrame)
     if (spriteImg != null) {
         val aspect = spriteImg.widthPx.toFloat() / spriteImg.heightPx.coerceAtLeast(1).toFloat()
         val (targetH, ySink) = when (prop.type) {
             PropType.BUILDING_RED_INN, PropType.BUILDING_BLUE_SHOP -> 190f to 14f
             PropType.BUILDING_MANOR -> 208f to 14f
+            PropType.BUILDING_CATHEDRAL_KEEP -> 228f to 14f
+            PropType.BUILDING_CLOCK_SPIRE -> 244f to 14f
+            PropType.BUILDING_TWIN_GABLE -> 212f to 14f
+            PropType.BUILDING_TERRACOTTA_TAVERN -> 196f to 14f
+            PropType.BUILDING_SLATE_GUILD -> 186f to 14f
+            PropType.BUILDING_CARVED_HALL -> 192f to 14f
+            PropType.BUILDING_BLACKSMITH_FORGE -> 176f to 14f
+            PropType.BUILDING_STONE_BARRACKS -> 198f to 14f
+            PropType.BUILDING_BLUE_WATCHTOWER -> 214f to 14f
+            PropType.BUILDING_THATCHED_COTTAGE -> 168f to 14f
+            PropType.BUILDING_BROWN_COTTAGE -> 174f to 14f
+            PropType.BUILDING_ARCH_GATEHOUSE -> 172f to 12f
             PropType.LOOT_HOUSE_EXT -> 168f to 16f
             PropType.SLUM_SHACK -> 152f to 14f
             PropType.FOUNTAIN_PLAZA -> 144f to 36f
             PropType.TREE_LUSH -> 132f to 14f
+            PropType.TREE_PINE -> 138f to 12f
+            PropType.TREE_CYPRESS -> 124f to 10f
+            PropType.IRON_STREETLAMP -> 108f to 8f
+            PropType.BRAZIER_PILLAR -> 76f to 10f
+            PropType.WISHING_WELL -> 78f to 12f
+            PropType.HAY_WOODPILE -> 54f to 8f
             PropType.ROSE_ARCH -> 126f to 14f
             PropType.ROYAL_STATUE -> 116f to 14f
             PropType.ROYAL_BANNER -> 108f to 10f
             PropType.TAVERN_COUNTER -> 86f to 12f
             PropType.FLOWER_CART -> 82f to 12f
+            PropType.STALL_CARAVAN_WAGON -> 92f to 14f
+            PropType.STALL_ARMORY_TENT, PropType.STALL_FLORIST_CANOPY -> 84f to 12f
+            PropType.STALL_CANVAS_BOOTH -> 80f to 12f
             PropType.STALL_ABBLE, PropType.STALL_POTION -> 76f to 12f
             PropType.ALLEY_DEBRIS -> 60f to 10f
             else -> 40f to 6f
         }
         val drawW = targetH * aspect
-        val shadowW = drawW * 0.72f
-        val shadowH = if (prop.type == PropType.TREE_LUSH) 16f else 18f
+        val shadowW = drawW * 0.74f
+        val shadowH = when (prop.type) {
+            PropType.TREE_LUSH, PropType.TREE_PINE, PropType.TREE_CYPRESS -> 16f
+            PropType.IRON_STREETLAMP -> 10f
+            else -> 18f
+        }
         drawOval(
             color = Color(0x4D080510),
             topLeft = Offset(prop.x - shadowW / 2f, prop.y - shadowH / 2f + 4f),
             size = Size(shadowW, shadowH)
         )
 
-        val swayDeg = if (prop.type == PropType.TREE_LUSH) {
-            sin(worldAnimTime * 1.8f + prop.x * 0.05f) * 1.15f
-        } else 0f
+        val swayDeg = when (prop.type) {
+            PropType.TREE_LUSH -> sin(worldAnimTime * 1.8f + prop.x * 0.05f) * 1.15f
+            PropType.TREE_PINE -> sin(worldAnimTime * 1.5f + prop.x * 0.04f) * 0.9f
+            PropType.TREE_CYPRESS -> sin(worldAnimTime * 2.1f + prop.y * 0.05f) * 1.35f
+            else -> 0f
+        }
 
-        val tint = when (prop.shopId) {
-            "bazaar_apothecary" -> ColorFilter.tint(Color(0x2836D6E8), BlendMode.SrcAtop)
-            "plaza_armory" -> ColorFilter.tint(Color(0x2C9EB0C7), BlendMode.SrcAtop)
-            "plaza_bakery" -> ColorFilter.tint(Color(0x2CF5B642), BlendMode.SrcAtop)
-            "plaza_curio" -> ColorFilter.tint(Color(0x2CA864F5), BlendMode.SrcAtop)
-            "plaza_tea" -> ColorFilter.tint(Color(0x2838D98A), BlendMode.SrcAtop)
-            else -> if (prop.type == PropType.STALL_POTION) {
-                ColorFilter.tint(Color(0x2236D6E8), BlendMode.SrcAtop)
-            } else null
+        val tint = when {
+            prop.type == PropType.STALL_CARAVAN_WAGON ||
+                prop.type == PropType.STALL_ARMORY_TENT ||
+                prop.type == PropType.STALL_FLORIST_CANOPY -> null
+            prop.shopId == "bazaar_apothecary" -> ColorFilter.tint(Color(0x2836D6E8), BlendMode.SrcAtop)
+            prop.shopId == "plaza_armory" -> ColorFilter.tint(Color(0x2C9EB0C7), BlendMode.SrcAtop)
+            prop.shopId == "plaza_bakery" -> ColorFilter.tint(Color(0x2CF5B642), BlendMode.SrcAtop)
+            prop.shopId == "plaza_curio" -> ColorFilter.tint(Color(0x2CA864F5), BlendMode.SrcAtop)
+            prop.shopId == "plaza_tea" -> ColorFilter.tint(Color(0x2438D98A), BlendMode.SrcAtop)
+            prop.shopId == "plaza_tailor" -> ColorFilter.tint(Color(0x206890F0), BlendMode.SrcAtop)
+            prop.shopId == "plaza_provisions" -> ColorFilter.tint(Color(0x2048B8D8), BlendMode.SrcAtop)
+            prop.type == PropType.STALL_POTION -> ColorFilter.tint(Color(0x2236D6E8), BlendMode.SrcAtop)
+            else -> null
         }
 
         withTransform({

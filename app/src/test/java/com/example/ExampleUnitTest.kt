@@ -60,7 +60,7 @@ class ExampleUnitTest {
     assertFalse(plaza.isSolidAtWorld(512f, 448f))
     val fastTravelTargets = listOf(
       Triple(MapId.CAPITAL_INN, 320f, 432f),
-      Triple(MapId.ROYAL_PLAZA, 1024f, 848f),
+      Triple(MapId.ROYAL_PLAZA, 1536f, 1184f),
       Triple(MapId.BACK_ALLEY, 816f, 288f),
       Triple(MapId.SLUMS_DISTRICT, 480f, 72f),
       Triple(MapId.LOOT_CELLAR, 320f, 428f),
@@ -518,16 +518,18 @@ class ExampleUnitTest {
   @Test
   fun royalPlaza_isMassiveMazeWithFullBfsReachabilityToAllCornersStallsAndChests() {
     val plaza = WorldMaps.getMap(MapId.ROYAL_PLAZA)
-    assertTrue("Plaza width should be >= 60 tiles", plaza.width >= 60)
-    assertTrue("Plaza height should be >= 42 tiles", plaza.height >= 42)
+    assertTrue("City width should be >= 90 tiles", plaza.width >= 90)
+    assertTrue("City height should be >= 64 tiles", plaza.height >= 64)
     assertEquals(plaza.height, plaza.rows.size)
     for ((y, row) in plaza.rows.withIndex()) {
       assertEquals("Row $y length mismatch", plaza.width, row.length)
     }
 
-    val startTx = (1024f / plaza.tileSize).toInt()
-    val startTy = (848f / plaza.tileSize).toInt()
-    assertFalse("Plaza spawn must be walkable", plaza.isSolidAtWorld(1024f, 848f))
+    val spawnX = com.example.game.graphics.RoyalCityBuilder.SPAWN_X
+    val spawnY = com.example.game.graphics.RoyalCityBuilder.SPAWN_Y
+    val startTx = (spawnX / plaza.tileSize).toInt()
+    val startTy = (spawnY / plaza.tileSize).toInt()
+    assertFalse("Plaza spawn must be walkable", plaza.isSolidAtWorld(spawnX, spawnY))
 
     val visited = Array(plaza.height) { BooleanArray(plaza.width) }
     val queue = ArrayDeque<Pair<Int, Int>>()
@@ -556,26 +558,43 @@ class ExampleUnitTest {
     }
 
     val plazaProps = WorldMaps.initialProps().filter { it.mapId == MapId.ROYAL_PLAZA }
-    assertTrue("Massive plaza should have >= 110 props (has ${plazaProps.size})", plazaProps.size >= 110)
+    assertTrue("Royal City should have >= 220 props (has ${plazaProps.size})", plazaProps.size >= 220)
+
+    // Verify ALL 15 distinct medieval building archetypes are placed in the city
+    val distinctBuildings = plazaProps.map { it.type }.filter { it.name.startsWith("BUILDING_") }.toSet()
+    assertTrue(
+      "Expected at least 15 distinct building types in Royal City (has ${distinctBuildings.size}: $distinctBuildings)",
+      distinctBuildings.size >= 15
+    )
+
+    // Verify all 8 city district names resolve cleanly for the Mini-Map
+    val districtNames = com.example.game.graphics.RoyalCityBuilder.districtLabels.map {
+      com.example.game.graphics.RoyalCityBuilder.districtNameAt(it.tileX * 32f + 16f, it.tileY * 32f + 16f)
+    }.toSet()
+    assertTrue("Expected at least 8 distinct district names (got ${districtNames.size})", districtNames.size >= 8)
 
     // All portals reachable
     for (portal in plazaProps.filter { it.type == PropType.DOOR_PORTAL }) {
       assertReachable("Portal ${portal.id}", portal.x, portal.y)
     }
-    // All chests reachable (at least 5 across all corners, palace maze & canal park)
+    // All 8 chests reachable across every neighborhood & canal park
     val chests = plazaProps.filter { it.type == PropType.CHEST }
-    assertTrue("Expected at least 6 chests in Grand Plaza", chests.size >= 6)
+    assertTrue("Expected at least 8 chests in Royal City (got ${chests.size})", chests.size >= 8)
     for (chest in chests) {
       assertReachable("Chest ${chest.id}", chest.x, chest.y)
     }
-    // All 6 distinct market stalls reachable
+    // All 10 distinct market stalls reachable
     val expectedShops = setOf(
       "kadomon_stand",
       "bazaar_apothecary",
       "plaza_armory",
       "plaza_bakery",
       "plaza_curio",
-      "plaza_tea"
+      "plaza_tea",
+      "plaza_caravan",
+      "plaza_tailor",
+      "plaza_florist",
+      "plaza_provisions"
     )
     val stalls = plazaProps.filter { it.shopId != null }
     assertEquals(expectedShops, stalls.mapNotNull { it.shopId }.toSet())
@@ -596,7 +615,11 @@ class ExampleUnitTest {
       "plaza_armory",
       "plaza_bakery",
       "plaza_curio",
-      "plaza_tea"
+      "plaza_tea",
+      "plaza_caravan",
+      "plaza_tailor",
+      "plaza_florist",
+      "plaza_provisions"
     )
     val signatures = mutableSetOf<Set<String>>()
     for (shopId in shopIds) {
@@ -606,7 +629,7 @@ class ExampleUnitTest {
       assertFalse("Shop $shopId needs custom display name", name == "LUGUNICA MERCHANT")
       signatures.add(items.map { it.id }.toSet())
     }
-    assertEquals("Every plaza corner shop should offer a distinct stock", shopIds.size, signatures.size)
+    assertEquals("Every city market shop should offer a distinct stock", shopIds.size, signatures.size)
   }
 
   @Test

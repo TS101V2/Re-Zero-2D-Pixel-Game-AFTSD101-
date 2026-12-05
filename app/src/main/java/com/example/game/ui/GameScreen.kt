@@ -130,6 +130,7 @@ private fun GamePlayScreen(
     val pressedKeys = remember { mutableSetOf<Key>() }
     var sprintToggled by remember { mutableStateOf(false) }
     var guardKeyDownMs by remember { mutableLongStateOf(0L) }
+    var showExpandedMiniMap by remember { mutableStateOf(false) }
 
     fun recomputeKeyAxes() {
         var kx = 0f
@@ -149,6 +150,7 @@ private fun GamePlayScreen(
 
     BackHandler(enabled = true) {
         when {
+            showExpandedMiniMap -> showExpandedMiniMap = false
             hud.activeCutscene != null -> engine.advanceCutscene()
             hud.openMenuTab != null -> engine.openMenu(null)
             hud.dialogue != null -> engine.advanceDialogue()
@@ -486,7 +488,19 @@ private fun GamePlayScreen(
                         HudIconButton(Icons.Default.Pause, "Pause Menu", "hud_pause_button") { engine.openMenu("PAUSE") }
                     }
 
-                    ComboCounterHud(hud = hud)
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ComboCounterHud(hud = hud)
+                        if (hud.dialogue == null && hud.activeCutscene == null && hud.openMenuTab == null) {
+                            MiniMapWidget(
+                                engine = engine,
+                                hud = hud,
+                                onExpandClick = { showExpandedMiniMap = true }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -673,6 +687,14 @@ private fun GamePlayScreen(
                     }
                 }
             }
+        }
+
+        if (showExpandedMiniMap && hud.dialogue == null && hud.activeCutscene == null && hud.openMenuTab == null) {
+            ExpandedMiniMapModal(
+                engine = engine,
+                hud = hud,
+                onDismiss = { showExpandedMiniMap = false }
+            )
         }
 
         if (hud.dialogue != null) {

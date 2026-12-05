@@ -80,12 +80,31 @@ object PixelArtSprites {
         else -> 0xFFFFFFFFL
     }
 
+    private val cityPropCache = mutableMapOf<String, SpriteImageLoader.LoadedSprite>()
+
     fun getPropSpriteImage(
         type: PropType,
         angle: com.example.game.model.PropAngle = com.example.game.model.PropAngle.ISO_SW,
-        variant: Int = 0
-    ): SpriteImageLoader.LoadedSprite? =
-        SpriteImageLoader.getPropImage(type, angle, variant)
+        variant: Int = 0,
+        animFrame: Int = 0
+    ): SpriteImageLoader.LoadedSprite? {
+        if (HdCityBuildings.isCityAsset(type)) {
+            val f = if (HdCityBuildings.isAnimatedCityAsset(type)) animFrame % 4 else 0
+            val mirror = angle == com.example.game.model.PropAngle.ISO_SE
+            val key = "CITY_${type.name}_${f}_$mirror"
+            return cityPropCache.getOrPut(key) {
+                val bmp = HdCityBuildings.renderCityProp(type, f)
+                SpriteImageLoader.LoadedSprite(
+                    bitmap = bmp.asImageBitmap(),
+                    widthPx = bmp.width,
+                    heightPx = bmp.height,
+                    defaultFacesRight = true,
+                    mirrorX = mirror
+                )
+            }
+        }
+        return SpriteImageLoader.getPropImage(type, angle, variant)
+    }
 
     fun getPlayerFrame(
         charId: PlayableCharacterId,

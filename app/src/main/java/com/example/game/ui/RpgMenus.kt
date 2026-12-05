@@ -706,7 +706,7 @@ private fun WorldMapTab(
 ) {
     val regions = listOf(
         Triple(MapId.CAPITAL_INN, 320f, 432f),
-        Triple(MapId.ROYAL_PLAZA, 1024f, 848f),
+        Triple(MapId.ROYAL_PLAZA, 1536f, 1184f),
         Triple(MapId.BACK_ALLEY, 816f, 288f),
         Triple(MapId.SLUMS_DISTRICT, 480f, 72f),
         Triple(MapId.LOOT_CELLAR, 320f, 428f),
