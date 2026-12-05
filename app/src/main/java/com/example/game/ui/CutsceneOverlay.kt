@@ -230,13 +230,18 @@ fun CutsceneOverlay(
             }
         }
 
-        // Impact White Flash Overlay
+        // Impact / Eerie Foreshadowing Flash Overlay
         if (flashAlpha.value > 0.01f) {
+            val flashColor = when (slide.visualKind) {
+                CutsceneVisualKind.KONBINI_FORESHADOW -> Color(0xFF4A0E5C)
+                CutsceneVisualKind.KONBINI_WARP -> Color(0xFFD8B8FF)
+                else -> Color.White
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .alpha(flashAlpha.value)
-                    .background(Color.White)
+                    .background(flashColor)
             )
         }
     }
@@ -326,6 +331,9 @@ private fun ComicSfxBurstBadge(text: String) {
 }
 
 private fun drawableForVisual(kind: CutsceneVisualKind): Int = when (kind) {
+    CutsceneVisualKind.KONBINI_SHOP -> R.drawable.img_intro_konbini_shop_1796458813948
+    CutsceneVisualKind.KONBINI_FORESHADOW -> R.drawable.img_intro_konbini_flash_1796458815040
+    CutsceneVisualKind.KONBINI_WARP -> R.drawable.img_intro_konbini_warp_1796458820107
     CutsceneVisualKind.TRUCK_PANIC -> R.drawable.img_cutscene_truck_panic_1796396968870
     CutsceneVisualKind.TRUCK_IMPACT -> R.drawable.img_cutscene_truck_impact_1796396969669
     CutsceneVisualKind.COMIC_AFTER_HIT -> R.drawable.img_cutscene_comic_panic_1796396971487

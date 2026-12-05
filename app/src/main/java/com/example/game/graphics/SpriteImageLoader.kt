@@ -6,16 +6,17 @@ import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.R
+import com.example.game.engine.GameBalance
 import com.example.game.model.PropAngle
 import com.example.game.model.PropType
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Decodes pre-bundled pixel-art sprite images, paired sheets, 4-frame horizontal animation
- * strips, and angle-specific buildings/stalls/trees from res/drawable.
- * Removes exterior solid white backgrounds via edge-seeded BFS flood-fill (preserving interior
- * whites), crops cleanly with foot-aligned relative heights across animation frames, and caches
- * nearest-neighbor scaled ImageBitmaps.
+ * Decodes pre-bundled pixel-art sprite images, paired sheets, 6-frame upright walking strips,
+ * 4-frame horizontal animation strips, and angle-specific buildings/stalls/trees from res/drawable.
+ * Uses `inSampleSize = 1` for crisp HD pixel decoding (immediately scaling down with nearest-neighbor
+ * and recycling full-size temporaries), edge-seeded white-background flood-fill removal, and
+ * foot-aligned relative height scaling across animation frames.
  */
 object SpriteImageLoader {
 
@@ -32,7 +33,8 @@ object SpriteImageLoader {
     data class AnimStripSpec(
         val resId: Int,
         val targetHeightPx: Int,
-        val defaultFacesRight: Boolean = true
+        val defaultFacesRight: Boolean = true,
+        val quadruped: Boolean = false
     )
 
     data class LoadedSprite(
@@ -45,6 +47,7 @@ object SpriteImageLoader {
 
     data class CharacterAnimFrames(
         val idle: LoadedSprite,
+        val walkFrames: List<LoadedSprite>,
         val runA: LoadedSprite,
         val runB: LoadedSprite,
         val attack: LoadedSprite,
@@ -64,128 +67,148 @@ object SpriteImageLoader {
         }
     }
 
+    private val bldgH = GameBalance.SPRITE_BLDG_TARGET_H
+    private val charH = GameBalance.SPRITE_CHAR_TARGET_H
+
     private val propAngleSpecs: Map<Pair<PropType, PropAngle>, SpriteAssetSpec> = mapOf(
         // Red Tavern Inn (Front straight-on 3/4, SW iso, SE iso mirrored)
         (PropType.BUILDING_RED_INN to PropAngle.FRONT) to SpriteAssetSpec(
-            R.drawable.bldg_inn_orth_1796399770610, SheetHalf.FULL, 240
+            R.drawable.bldg_inn_orth_1796399770610, SheetHalf.FULL, bldgH
         ),
         (PropType.BUILDING_RED_INN to PropAngle.ISO_SW) to SpriteAssetSpec(
-            R.drawable.img_sprite_building_inn_1796398712046, SheetHalf.FULL, 240, mirrorX = false
+            R.drawable.img_sprite_building_inn_1796398712046, SheetHalf.FULL, bldgH, mirrorX = false
         ),
         (PropType.BUILDING_RED_INN to PropAngle.ISO_SE) to SpriteAssetSpec(
-            R.drawable.img_sprite_building_inn_1796398712046, SheetHalf.FULL, 240, mirrorX = true
+            R.drawable.img_sprite_building_inn_1796398712046, SheetHalf.FULL, bldgH, mirrorX = true
         ),
 
         // Blue Slate Shop (Front straight-on 3/4, SW iso, SE iso mirrored)
         (PropType.BUILDING_BLUE_SHOP to PropAngle.FRONT) to SpriteAssetSpec(
-            R.drawable.bldg_shop_orth_1796399770677, SheetHalf.FULL, 240
+            R.drawable.bldg_shop_orth_1796399770677, SheetHalf.FULL, bldgH
         ),
         (PropType.BUILDING_BLUE_SHOP to PropAngle.ISO_SW) to SpriteAssetSpec(
-            R.drawable.img_sprite_building_shop_1796398712908, SheetHalf.FULL, 240, mirrorX = false
+            R.drawable.img_sprite_building_shop_1796398712908, SheetHalf.FULL, bldgH, mirrorX = false
         ),
         (PropType.BUILDING_BLUE_SHOP to PropAngle.ISO_SE) to SpriteAssetSpec(
-            R.drawable.img_sprite_building_shop_1796398712908, SheetHalf.FULL, 240, mirrorX = true
+            R.drawable.img_sprite_building_shop_1796398712908, SheetHalf.FULL, bldgH, mirrorX = true
         ),
 
         // Roswaal Manor (Front symmetrical facade, SW iso, SE iso mirrored)
         (PropType.BUILDING_MANOR to PropAngle.FRONT) to SpriteAssetSpec(
-            R.drawable.bldg_manor_orth_1796399770979, SheetHalf.FULL, 256
+            R.drawable.bldg_manor_orth_1796399770979, SheetHalf.FULL, bldgH + 24
         ),
         (PropType.BUILDING_MANOR to PropAngle.ISO_SW) to SpriteAssetSpec(
-            R.drawable.img_sprite_building_manor_1796398712716, SheetHalf.FULL, 256, mirrorX = false
+            R.drawable.img_sprite_building_manor_1796398712716, SheetHalf.FULL, bldgH + 24, mirrorX = false
         ),
         (PropType.BUILDING_MANOR to PropAngle.ISO_SE) to SpriteAssetSpec(
-            R.drawable.img_sprite_building_manor_1796398712716, SheetHalf.FULL, 256, mirrorX = true
+            R.drawable.img_sprite_building_manor_1796398712716, SheetHalf.FULL, bldgH + 24, mirrorX = true
         ),
 
         // Stalls (Front straight-on market stall + SW & SE angled stalls)
         (PropType.STALL_ABBLE to PropAngle.FRONT) to SpriteAssetSpec(
-            R.drawable.sprite_pair_stall_front_tree2_1796399701886, SheetHalf.LEFT, 136
+            R.drawable.sprite_pair_stall_front_tree2_1796399701886, SheetHalf.LEFT, 184
         ),
         (PropType.STALL_ABBLE to PropAngle.ISO_SW) to SpriteAssetSpec(
-            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 136, mirrorX = false
+            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 184, mirrorX = false
         ),
         (PropType.STALL_ABBLE to PropAngle.ISO_SE) to SpriteAssetSpec(
-            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 136, mirrorX = true
+            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 184, mirrorX = true
         ),
         (PropType.STALL_POTION to PropAngle.FRONT) to SpriteAssetSpec(
-            R.drawable.sprite_pair_stall_front_tree2_1796399701886, SheetHalf.LEFT, 136
+            R.drawable.sprite_pair_stall_front_tree2_1796399701886, SheetHalf.LEFT, 184
         ),
         (PropType.STALL_POTION to PropAngle.ISO_SW) to SpriteAssetSpec(
-            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 136, mirrorX = false
+            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 184, mirrorX = false
         ),
         (PropType.STALL_POTION to PropAngle.ISO_SE) to SpriteAssetSpec(
-            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 136, mirrorX = true
+            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 184, mirrorX = true
         )
     )
 
     private val propBaseSpecs: Map<PropType, SpriteAssetSpec> = mapOf(
         PropType.TREE_LUSH to SpriteAssetSpec(
-            R.drawable.img_sprite_tree_lush_1796398710917, SheetHalf.FULL, 192
+            R.drawable.img_sprite_tree_lush_1796398710917, SheetHalf.FULL, 256
         ),
         PropType.FOUNTAIN_PLAZA to SpriteAssetSpec(
-            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.LEFT, 192
+            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.LEFT, 256
         ),
         PropType.BUILDING_RED_INN to SpriteAssetSpec(
-            R.drawable.img_sprite_building_inn_1796398712046, SheetHalf.FULL, 240
+            R.drawable.img_sprite_building_inn_1796398712046, SheetHalf.FULL, bldgH
         ),
         PropType.BUILDING_BLUE_SHOP to SpriteAssetSpec(
-            R.drawable.img_sprite_building_shop_1796398712908, SheetHalf.FULL, 240
+            R.drawable.img_sprite_building_shop_1796398712908, SheetHalf.FULL, bldgH
         ),
         PropType.BUILDING_MANOR to SpriteAssetSpec(
-            R.drawable.img_sprite_building_manor_1796398712716, SheetHalf.FULL, 256
+            R.drawable.img_sprite_building_manor_1796398712716, SheetHalf.FULL, bldgH + 24
         ),
         PropType.STALL_ABBLE to SpriteAssetSpec(
-            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 136
+            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 184
         ),
         PropType.STALL_POTION to SpriteAssetSpec(
-            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 136
+            R.drawable.img_sprite_pair_fountain_stall_1796398798399, SheetHalf.RIGHT, 184
         )
     )
 
     private val treeVariant1Spec = SpriteAssetSpec(
-        R.drawable.sprite_pair_stall_front_tree2_1796399701886, SheetHalf.RIGHT, 198
+        R.drawable.sprite_pair_stall_front_tree2_1796399701886, SheetHalf.RIGHT, 264
     )
 
-    private val animStripSpecs: Map<String, AnimStripSpec> = mapOf(
-        "SUBARU" to AnimStripSpec(R.drawable.img_anim_strip_subaru_1796399573923, 128, defaultFacesRight = true),
-        "EMILIA" to AnimStripSpec(R.drawable.img_anim_strip_emilia_1796399574764, 128, defaultFacesRight = true),
-        "REM" to AnimStripSpec(R.drawable.img_anim_strip_rem_1796399575489, 128, defaultFacesRight = true),
-        "RAM" to AnimStripSpec(R.drawable.anim_strip_ram_1796399662745, 128, defaultFacesRight = true),
-        "BEATRICE" to AnimStripSpec(R.drawable.anim_strip_beatrice_1796399662024, 114, defaultFacesRight = true),
-        "REINHARD" to AnimStripSpec(R.drawable.anim_strip_reinhard_1796399663262, 134, defaultFacesRight = true),
-        "ELSA" to AnimStripSpec(R.drawable.img_anim_strip_elsa_1796399577579, 130, defaultFacesRight = true),
-        "THUG" to AnimStripSpec(R.drawable.anim_strip_thug_1796399663281, 128, defaultFacesRight = true),
-        "SLUM_BRUTE" to AnimStripSpec(R.drawable.anim_strip_thug_1796399663281, 140, defaultFacesRight = true),
-        "WOLGARM_PUP" to AnimStripSpec(R.drawable.anim_strip_wolgarm_row_1796399698204, 116, defaultFacesRight = true)
+    /**
+     * Primary 6-frame horizontal strips: [0]=idle, [1..4]=calm upright walk cycle, [5]=attack.
+     * Includes faithful Elsa Granhiert sheet (braid, violet rose, fur collar, crimson-lined cloak, dual kukri).
+     */
+    private val walkStrip6Specs: Map<String, AnimStripSpec> = mapOf(
+        "SUBARU" to AnimStripSpec(R.drawable.img_walk_strip_subaru_1796458869460, charH, defaultFacesRight = true),
+        "EMILIA" to AnimStripSpec(R.drawable.img_walk_strip_emilia_1796458872359, charH, defaultFacesRight = true),
+        "REM" to AnimStripSpec(R.drawable.img_walk_strip_rem_1796458875245, charH, defaultFacesRight = true),
+        "ELSA" to AnimStripSpec(R.drawable.img_walk_strip_elsa_1796458820744, charH + 8, defaultFacesRight = true),
+        "THUG" to AnimStripSpec(R.drawable.img_walk_strip_thug_1796458874336, charH, defaultFacesRight = true),
+        "SLUM_BRUTE" to AnimStripSpec(R.drawable.img_walk_strip_thug_1796458874336, charH + 16, defaultFacesRight = true)
+    )
+
+    /**
+     * 4-frame strips for characters without dedicated 6-frame walk sheets.
+     * Humanoids synthesize 4 calm upright walk frames from [idle] while reserving [runA]/[runB] for sprinting.
+     */
+    private val animStrip4Specs: Map<String, AnimStripSpec> = mapOf(
+        "RAM" to AnimStripSpec(R.drawable.anim_strip_ram_1796399662745, charH, defaultFacesRight = true),
+        "BEATRICE" to AnimStripSpec(R.drawable.anim_strip_beatrice_1796399662024, (charH * 0.88f).toInt(), defaultFacesRight = true),
+        "REINHARD" to AnimStripSpec(R.drawable.anim_strip_reinhard_1796399663262, charH + 10, defaultFacesRight = true),
+        "WOLGARM_PUP" to AnimStripSpec(R.drawable.anim_strip_wolgarm_row_1796399698204, (charH * 0.86f).toInt(), defaultFacesRight = true, quadruped = true),
+        "WOLGARM_ALPHA" to AnimStripSpec(R.drawable.anim_strip_wolgarm_row_1796399698204, (charH * 1.12f).toInt(), defaultFacesRight = true, quadruped = true)
     )
 
     private val characterSpecs: Map<String, SpriteAssetSpec> = mapOf(
-        "SUBARU" to SpriteAssetSpec(R.drawable.img_sprite_pair_subaru_emilia_1796398756875, SheetHalf.LEFT, 128, defaultFacesRight = true),
-        "EMILIA" to SpriteAssetSpec(R.drawable.img_sprite_pair_subaru_emilia_1796398756875, SheetHalf.RIGHT, 128, defaultFacesRight = false),
-        "REM" to SpriteAssetSpec(R.drawable.img_sprite_pair_rem_ram_1796398757379, SheetHalf.LEFT, 128, defaultFacesRight = true),
-        "RAM" to SpriteAssetSpec(R.drawable.img_sprite_pair_rem_ram_1796398757379, SheetHalf.RIGHT, 128, defaultFacesRight = false),
-        "REINHARD" to SpriteAssetSpec(R.drawable.img_sprite_pair_reinhard_elsa_1796398759405, SheetHalf.LEFT, 132, defaultFacesRight = true),
-        "ELSA" to SpriteAssetSpec(R.drawable.img_sprite_pair_reinhard_elsa_1796398759405, SheetHalf.RIGHT, 130, defaultFacesRight = false),
-        "BEATRICE" to SpriteAssetSpec(R.drawable.img_sprite_pair_beatrice_felt_1796398759963, SheetHalf.LEFT, 114, defaultFacesRight = false),
-        "FELT" to SpriteAssetSpec(R.drawable.img_sprite_pair_beatrice_felt_1796398759963, SheetHalf.RIGHT, 120, defaultFacesRight = false),
-        "ROM" to SpriteAssetSpec(R.drawable.img_sprite_pair_rom_kadomon_1796398798657, SheetHalf.LEFT, 144, defaultFacesRight = true),
-        "KADOMON" to SpriteAssetSpec(R.drawable.img_sprite_pair_rom_kadomon_1796398798657, SheetHalf.RIGHT, 132, defaultFacesRight = false),
-        "PLUM" to SpriteAssetSpec(R.drawable.img_sprite_pair_plum_puck_1796398797428, SheetHalf.LEFT, 108, defaultFacesRight = true),
-        "PUCK" to SpriteAssetSpec(R.drawable.img_sprite_pair_plum_puck_1796398797428, SheetHalf.RIGHT, 84, defaultFacesRight = false),
-        "GUARD" to SpriteAssetSpec(R.drawable.img_sprite_pair_guard_merchant_1796398797657, SheetHalf.LEFT, 132, defaultFacesRight = true),
-        "MERCHANT" to SpriteAssetSpec(R.drawable.img_sprite_pair_guard_merchant_1796398797657, SheetHalf.RIGHT, 126, defaultFacesRight = false),
-        "INNKEEPER" to SpriteAssetSpec(R.drawable.img_sprite_pair_guard_merchant_1796398797657, SheetHalf.RIGHT, 126, defaultFacesRight = false),
-        "THUG" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.LEFT, 128, defaultFacesRight = true),
-        "SLUM_BRUTE" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.LEFT, 140, defaultFacesRight = true),
-        "WOLGARM_PUP" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.RIGHT, 120, defaultFacesRight = false)
+        "SUBARU" to SpriteAssetSpec(R.drawable.img_sprite_pair_subaru_emilia_1796398756875, SheetHalf.LEFT, charH, defaultFacesRight = true),
+        "EMILIA" to SpriteAssetSpec(R.drawable.img_sprite_pair_subaru_emilia_1796398756875, SheetHalf.RIGHT, charH, defaultFacesRight = false),
+        "REM" to SpriteAssetSpec(R.drawable.img_sprite_pair_rem_ram_1796398757379, SheetHalf.LEFT, charH, defaultFacesRight = true),
+        "RAM" to SpriteAssetSpec(R.drawable.img_sprite_pair_rem_ram_1796398757379, SheetHalf.RIGHT, charH, defaultFacesRight = false),
+        "REINHARD" to SpriteAssetSpec(R.drawable.img_sprite_pair_reinhard_elsa_1796398759405, SheetHalf.LEFT, charH + 8, defaultFacesRight = true),
+        "ELSA" to SpriteAssetSpec(R.drawable.img_sprite_pair_reinhard_elsa_1796398759405, SheetHalf.RIGHT, charH + 6, defaultFacesRight = false),
+        "BEATRICE" to SpriteAssetSpec(R.drawable.img_sprite_pair_beatrice_felt_1796398759963, SheetHalf.LEFT, (charH * 0.88f).toInt(), defaultFacesRight = false),
+        "FELT" to SpriteAssetSpec(R.drawable.img_sprite_pair_beatrice_felt_1796398759963, SheetHalf.RIGHT, (charH * 0.92f).toInt(), defaultFacesRight = false),
+        "ROM" to SpriteAssetSpec(R.drawable.img_sprite_pair_rom_kadomon_1796398798657, SheetHalf.LEFT, charH + 22, defaultFacesRight = true),
+        "KADOMON" to SpriteAssetSpec(R.drawable.img_sprite_pair_rom_kadomon_1796398798657, SheetHalf.RIGHT, charH + 6, defaultFacesRight = false),
+        "PLUM" to SpriteAssetSpec(R.drawable.img_sprite_pair_plum_puck_1796398797428, SheetHalf.LEFT, (charH * 0.80f).toInt(), defaultFacesRight = true),
+        "PUCK" to SpriteAssetSpec(R.drawable.img_sprite_pair_plum_puck_1796398797428, SheetHalf.RIGHT, (charH * 0.62f).toInt(), defaultFacesRight = false),
+        "GUARD" to SpriteAssetSpec(R.drawable.img_sprite_pair_guard_merchant_1796398797657, SheetHalf.LEFT, charH + 6, defaultFacesRight = true),
+        "MERCHANT" to SpriteAssetSpec(R.drawable.img_sprite_pair_guard_merchant_1796398797657, SheetHalf.RIGHT, charH, defaultFacesRight = false),
+        "INNKEEPER" to SpriteAssetSpec(R.drawable.img_sprite_pair_guard_merchant_1796398797657, SheetHalf.RIGHT, charH, defaultFacesRight = false),
+        "THUG" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.LEFT, charH, defaultFacesRight = true),
+        "SLUM_BRUTE" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.LEFT, charH + 16, defaultFacesRight = true),
+        "WOLGARM_PUP" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.RIGHT, (charH * 0.86f).toInt(), defaultFacesRight = false),
+        "WOLGARM_ALPHA" to SpriteAssetSpec(R.drawable.img_sprite_pair_thug_wolgarm_1796398798497, SheetHalf.RIGHT, (charH * 1.12f).toInt(), defaultFacesRight = false)
     )
 
     fun hasImageProp(type: PropType): Boolean = type in propBaseSpecs
 
-    fun hasCharacterImage(roleKey: String): Boolean = roleKey in characterSpecs || roleKey in animStripSpecs
+    fun hasCharacterImage(roleKey: String): Boolean =
+        roleKey in walkStrip6Specs || roleKey in animStrip4Specs || roleKey in characterSpecs
 
-    fun hasMultiFrameStrip(roleKey: String): Boolean = roleKey in animStripSpecs
+    fun hasMultiFrameStrip(roleKey: String): Boolean =
+        roleKey in walkStrip6Specs || roleKey in animStrip4Specs
+
+    fun hasDedicatedWalkStrip(roleKey: String): Boolean = roleKey in walkStrip6Specs
 
     fun hasPropAngleVariant(type: PropType, angle: PropAngle): Boolean = (type to angle) in propAngleSpecs
 
@@ -198,29 +221,36 @@ object SpriteImageLoader {
         return getOrLoad(key, spec)
     }
 
-    fun getCharacterImage(roleKey: String): LoadedSprite? {
-        return getCharacterAnimFrames(roleKey)?.idle
-    }
+    fun getCharacterImage(roleKey: String): LoadedSprite? =
+        getCharacterAnimFrames(roleKey)?.idle
 
     fun getCharacterAnimFrames(roleKey: String): CharacterAnimFrames? {
         animCache[roleKey]?.let { return it }
         val res = appResources ?: return null
         synchronized(lock) {
             animCache[roleKey]?.let { return it }
-            val stripSpec = animStripSpecs[roleKey]
-            val frames = if (stripSpec != null) {
-                decodeAnimStrip4(res, stripSpec)
-            } else {
-                val singleSpec = characterSpecs[roleKey] ?: return null
-                val single = decodeAndExtract(res, singleSpec) ?: return null
-                CharacterAnimFrames(
-                    idle = single,
-                    runA = single,
-                    runB = single,
-                    attack = single,
-                    defaultFacesRight = single.defaultFacesRight,
-                    isMultiFrame = false
-                )
+            val frames = when {
+                roleKey in walkStrip6Specs -> decodeAnimStrip6(res, walkStrip6Specs.getValue(roleKey))
+                roleKey in animStrip4Specs -> decodeAnimStrip4(res, animStrip4Specs.getValue(roleKey))
+                else -> {
+                    val singleSpec = characterSpecs[roleKey] ?: return null
+                    val rawBmp = decodeAndExtractBitmap(res, singleSpec) ?: return null
+                    val idle = toLoadedSprite(rawBmp, singleSpec.defaultFacesRight, singleSpec.mirrorX)
+                    val walk = if (roleKey == "PUCK") {
+                        listOf(idle, idle, idle, idle)
+                    } else {
+                        synthesizeUprightWalkFrames(rawBmp, singleSpec.defaultFacesRight, singleSpec.mirrorX)
+                    }
+                    CharacterAnimFrames(
+                        idle = idle,
+                        walkFrames = walk,
+                        runA = walk[0],
+                        runB = walk[2],
+                        attack = idle,
+                        defaultFacesRight = singleSpec.defaultFacesRight,
+                        isMultiFrame = roleKey != "PUCK"
+                    )
+                }
             }
             if (frames != null) {
                 animCache[roleKey] = frames
@@ -234,19 +264,49 @@ object SpriteImageLoader {
         val res = appResources ?: return null
         synchronized(lock) {
             spriteCache[cacheKey]?.let { return it }
-            val loaded = decodeAndExtract(res, spec) ?: return null
+            val bmp = decodeAndExtractBitmap(res, spec) ?: return null
+            val loaded = toLoadedSprite(bmp, spec.defaultFacesRight, spec.mirrorX)
             spriteCache[cacheKey] = loaded
             return loaded
         }
     }
 
-    private fun decodeAnimStrip4(res: Resources, spec: AnimStripSpec): CharacterAnimFrames? {
-        val opts = BitmapFactory.Options().apply {
-            inScaled = false
-            inSampleSize = 2
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+    private fun decodeAnimStrip6(res: Resources, spec: AnimStripSpec): CharacterAnimFrames? {
+        val decoded = decodeResourceSafe(res, spec.resId) ?: return null
+        val splitCols = findMultiSplitColumns(decoded, 6)
+        val rawSlices = listOf(0, splitCols[0], splitCols[1], splitCols[2], splitCols[3], splitCols[4], decoded.width)
+        val croppedPoses = ArrayList<Bitmap>(6)
+        var tallestPoseH = 1
+        for (i in 0 until 6) {
+            val sx = rawSlices[i]
+            val ex = rawSlices[i + 1].coerceAtLeast(sx + 1)
+            val slice = Bitmap.createBitmap(decoded, sx, 0, ex - sx, decoded.height)
+            val cropped = makeTransparentAndCrop(slice)
+            if (cropped !== slice) slice.recycle()
+            if (cropped.height > tallestPoseH) tallestPoseH = cropped.height
+            croppedPoses.add(cropped)
         }
-        val decoded = BitmapFactory.decodeResource(res, spec.resId, opts) ?: return null
+        decoded.recycle()
+
+        val loaded = croppedPoses.map { pose ->
+            val scaled = scalePoseProportional(pose, tallestPoseH, spec.targetHeightPx)
+            toLoadedSprite(scaled, spec.defaultFacesRight)
+        }
+        val walk = listOf(loaded[1], loaded[2], loaded[3], loaded[4])
+        // Reuse the strip's widest upright stride frames for RUN so outfit/face stay 100% consistent
+        return CharacterAnimFrames(
+            idle = loaded[0],
+            walkFrames = walk,
+            runA = loaded[1],
+            runB = loaded[3],
+            attack = loaded[5],
+            defaultFacesRight = spec.defaultFacesRight,
+            isMultiFrame = true
+        )
+    }
+
+    private fun decodeAnimStrip4(res: Resources, spec: AnimStripSpec): CharacterAnimFrames? {
+        val decoded = decodeResourceSafe(res, spec.resId) ?: return null
         val splitCols = findMultiSplitColumns(decoded, 4)
         val rawSlices = listOf(0, splitCols[0], splitCols[1], splitCols[2], decoded.width)
         val croppedPoses = ArrayList<Bitmap>(4)
@@ -262,28 +322,19 @@ object SpriteImageLoader {
         }
         decoded.recycle()
 
-        // Scale proportionally relative to the strip's tallest frame so crouching/lunging stays grounded
-        val loaded = croppedPoses.map { pose ->
-            val relRatio = (pose.height.toFloat() / tallestPoseH.toFloat()).coerceIn(0.65f, 1.08f)
-            val dstH = (spec.targetHeightPx * relRatio).toInt().coerceAtLeast(16)
-            val aspect = pose.width.toFloat() / pose.height.coerceAtLeast(1).toFloat()
-            val dstW = (dstH * aspect).toInt().coerceAtLeast(16)
-            val finalBmp = if (pose.height != dstH) {
-                val scaled = Bitmap.createScaledBitmap(pose, dstW, dstH, false)
-                if (scaled !== pose) pose.recycle()
-                scaled
-            } else {
-                pose
-            }
-            LoadedSprite(
-                bitmap = finalBmp.asImageBitmap(),
-                widthPx = finalBmp.width,
-                heightPx = finalBmp.height,
-                defaultFacesRight = spec.defaultFacesRight
-            )
+        val scaledBitmaps = croppedPoses.map { pose ->
+            scalePoseProportional(pose, tallestPoseH, spec.targetHeightPx)
+        }
+        val loaded = scaledBitmaps.map { bmp -> toLoadedSprite(bmp, spec.defaultFacesRight) }
+        val walk = if (spec.quadruped) {
+            listOf(loaded[0], loaded[1], loaded[0], loaded[2])
+        } else {
+            // Synthesize gentle upright stepping frames from idle so characters don't look hunched/sprinting while walking
+            synthesizeUprightWalkFrames(scaledBitmaps[0], spec.defaultFacesRight, mirrorX = false)
         }
         return CharacterAnimFrames(
             idle = loaded[0],
+            walkFrames = walk,
             runA = loaded[1],
             runB = loaded[2],
             attack = loaded[3],
@@ -292,13 +343,95 @@ object SpriteImageLoader {
         )
     }
 
-    private fun decodeAndExtract(res: Resources, spec: SpriteAssetSpec): LoadedSprite? {
-        val opts = BitmapFactory.Options().apply {
+    /**
+     * Synthesizes a 4-frame calm, upright walk cycle from an [idleBmp] by keeping the upper torso
+     * upright (with a subtle 1px passing-pose lift) and softly shifting the lower-leg/foot region
+     * horizontally in alternating stride offsets.
+     */
+    private fun synthesizeUprightWalkFrames(
+        idleBmp: Bitmap,
+        defaultFacesRight: Boolean,
+        mirrorX: Boolean
+    ): List<LoadedSprite> {
+        val w = idleBmp.width
+        val h = idleBmp.height
+        val src = IntArray(w * h)
+        idleBmp.getPixels(src, 0, w, 0, 0, w, h)
+
+        val splitY = (h * 0.70f).toInt().coerceIn(2, h - 2)
+        val midX = w / 2
+        val maxShift = (w * 0.045f).toInt().coerceIn(2, 5)
+        val bobPx = (h * 0.014f).toInt().coerceIn(1, 3)
+
+        // [leftStep, passing, rightStep, passing]
+        data class StepPose(val leftLegDx: Int, val rightLegDx: Int, val torsoDy: Int, val leftFootLift: Int, val rightFootLift: Int)
+        val poses = listOf(
+            StepPose(-maxShift, maxShift, 0, 0, bobPx),
+            StepPose(0, 0, -bobPx, 0, 0),
+            StepPose(maxShift, -maxShift, 0, bobPx, 0),
+            StepPose(0, 0, -bobPx, 0, 0)
+        )
+
+        return poses.map { pose ->
+            val out = IntArray(w * h)
+            for (y in 0 until h) {
+                if (y < splitY) {
+                    val dstY = (y + pose.torsoDy).coerceIn(0, h - 1)
+                    System.arraycopy(src, y * w, out, dstY * w, w)
+                } else {
+                    val legFrac = (y - splitY).toFloat() / (h - splitY).coerceAtLeast(1).toFloat()
+                    for (x in 0 until w) {
+                        val c = src[y * w + x]
+                        if ((c ushr 24) == 0) continue
+                        val isLeft = x < midX
+                        val dx = ((if (isLeft) pose.leftLegDx else pose.rightLegDx) * legFrac).toInt()
+                        val dy = -((if (isLeft) pose.leftFootLift else pose.rightFootLift) * legFrac).toInt()
+                        val nx = (x + dx).coerceIn(0, w - 1)
+                        val ny = (y + dy).coerceIn(0, h - 1)
+                        out[ny * w + nx] = c
+                    }
+                }
+            }
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            bmp.setPixels(out, 0, w, 0, 0, w, h)
+            toLoadedSprite(bmp, defaultFacesRight, mirrorX)
+        }
+    }
+
+    private fun decodeResourceSafe(res: Resources, resId: Int): Bitmap? {
+        val hiOpts = BitmapFactory.Options().apply {
             inScaled = false
-            inSampleSize = 2
+            inSampleSize = 1
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val decoded = BitmapFactory.decodeResource(res, spec.resId, opts) ?: return null
+        return try {
+            BitmapFactory.decodeResource(res, resId, hiOpts)
+        } catch (_: OutOfMemoryError) {
+            val fallback = BitmapFactory.Options().apply {
+                inScaled = false
+                inSampleSize = 2
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeResource(res, resId, fallback)
+        }
+    }
+
+    private fun scalePoseProportional(pose: Bitmap, tallestPoseH: Int, targetHeightPx: Int): Bitmap {
+        val relRatio = (pose.height.toFloat() / tallestPoseH.toFloat()).coerceIn(0.68f, 1.06f)
+        val dstH = (targetHeightPx * relRatio).toInt().coerceAtLeast(16)
+        val aspect = pose.width.toFloat() / pose.height.coerceAtLeast(1).toFloat()
+        val dstW = (dstH * aspect).toInt().coerceAtLeast(16)
+        return if (pose.height != dstH) {
+            val scaled = Bitmap.createScaledBitmap(pose, dstW, dstH, false)
+            if (scaled !== pose) pose.recycle()
+            scaled
+        } else {
+            pose
+        }
+    }
+
+    private fun decodeAndExtractBitmap(res: Resources, spec: SpriteAssetSpec): Bitmap? {
+        val decoded = decodeResourceSafe(res, spec.resId) ?: return null
         val slice = when (spec.half) {
             SheetHalf.FULL -> decoded
             SheetHalf.LEFT -> {
@@ -319,28 +452,34 @@ object SpriteImageLoader {
         val aspect = transparentCropped.width.toFloat() / transparentCropped.height.coerceAtLeast(1).toFloat()
         val dstH = spec.targetHeightPx.coerceAtLeast(16)
         val dstW = (dstH * aspect).toInt().coerceAtLeast(16)
-        val finalBmp = if (transparentCropped.height != dstH) {
+        return if (transparentCropped.height != dstH) {
             val scaled = Bitmap.createScaledBitmap(transparentCropped, dstW, dstH, false)
             if (scaled !== transparentCropped) transparentCropped.recycle()
             scaled
         } else {
             transparentCropped
         }
-
-        return LoadedSprite(
-            bitmap = finalBmp.asImageBitmap(),
-            widthPx = finalBmp.width,
-            heightPx = finalBmp.height,
-            defaultFacesRight = spec.defaultFacesRight,
-            mirrorX = spec.mirrorX
-        )
     }
+
+    private fun toLoadedSprite(bmp: Bitmap, defaultFacesRight: Boolean, mirrorX: Boolean = false): LoadedSprite =
+        LoadedSprite(
+            bitmap = bmp.asImageBitmap(),
+            widthPx = bmp.width,
+            heightPx = bmp.height,
+            defaultFacesRight = defaultFacesRight,
+            mirrorX = mirrorX
+        )
 
     private fun findMultiSplitColumns(bmp: Bitmap, count: Int): IntArray {
         val cuts = IntArray(count - 1)
+        val margin = (0.32f / count.toFloat()).coerceIn(0.035f, 0.08f)
         for (i in 1 until count) {
             val center = i.toFloat() / count.toFloat()
-            cuts[i - 1] = findSplitColumnInRange(bmp, (center - 0.08f).coerceAtLeast(0.05f), (center + 0.08f).coerceAtMost(0.95f))
+            cuts[i - 1] = findSplitColumnInRange(
+                bmp,
+                (center - margin).coerceAtLeast(0.03f),
+                (center + margin).coerceAtMost(0.97f)
+            )
         }
         return cuts
     }
@@ -352,7 +491,7 @@ object SpriteImageLoader {
         val endX = (w * maxFrac).toInt().coerceIn(startX, w - 2)
         var bestX = (startX + endX) / 2
         var bestScore = -1L
-        val stepY = (h / 80).coerceAtLeast(1)
+        val stepY = (h / 96).coerceAtLeast(1)
         for (x in startX..endX) {
             var whiteScore = 0L
             for (y in 0 until h step stepY) {

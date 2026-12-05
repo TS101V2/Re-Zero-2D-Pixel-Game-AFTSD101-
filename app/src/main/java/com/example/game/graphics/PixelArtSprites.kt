@@ -46,6 +46,7 @@ object PixelArtSprites {
             EnemyArchetype.SLUM_BRUTE -> "SLUM_BRUTE"
             EnemyArchetype.ALLEY_THUG -> "THUG"
             EnemyArchetype.WOLGARM_PUP -> "WOLGARM_PUP"
+            EnemyArchetype.WOLGARM_ALPHA -> "WOLGARM_ALPHA"
         }
         return SpriteImageLoader.getCharacterAnimFrames(key)
     }
@@ -67,8 +68,16 @@ object PixelArtSprites {
             EnemyArchetype.SLUM_BRUTE -> "SLUM_BRUTE"
             EnemyArchetype.ALLEY_THUG -> "THUG"
             EnemyArchetype.WOLGARM_PUP -> "WOLGARM_PUP"
+            EnemyArchetype.WOLGARM_ALPHA -> "WOLGARM_ALPHA"
         }
         return SpriteImageLoader.getCharacterImage(key)
+    }
+
+    fun getNpcTintHex(npcId: NpcId): Long = when (npcId) {
+        NpcId.TON -> 0xFFFFD6C2L
+        NpcId.CHIN -> 0xFFC8E6FFL
+        NpcId.KAN -> 0xFFD9C7FFL
+        else -> 0xFFFFFFFFL
     }
 
     fun getPropSpriteImage(
@@ -114,17 +123,20 @@ object PixelArtSprites {
         facing: Direction8,
         isHurt: Boolean,
         isAttacking: Boolean,
-        frameIndex: Int
+        frameIndex: Int,
+        isMoving: Boolean = false
     ): ImageBitmap {
         val state = when {
             isHurt -> AnimState.HURT
             isAttacking -> AnimState.ATTACK
-            else -> AnimState.WALK
+            isMoving -> AnimState.WALK
+            else -> AnimState.IDLE
         }
         val key = "EN64_${archetype.name}_${facing.name}_${state.name}_${frameIndex % 4}"
         return spriteCache.getOrPut(key) {
             when (archetype) {
-                EnemyArchetype.WOLGARM_PUP -> HdPixelCharacterSprites.renderWolgarm64(facing, state, frameIndex % 4)
+                EnemyArchetype.WOLGARM_PUP,
+                EnemyArchetype.WOLGARM_ALPHA -> HdPixelCharacterSprites.renderWolgarm64(facing, state, frameIndex % 4)
                 EnemyArchetype.ELSA_BOSS -> HdPixelCharacterSprites.renderCharacter64(
                     HdPixelCharacterSprites.specFor("ELSA"), facing, state, frameIndex % 4
                 )

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -26,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.game.engine.GameBalance
 import com.example.game.engine.GameEngine
 import com.example.game.graphics.PixelArtSprites
 import com.example.game.graphics.SpriteImageLoader
@@ -34,13 +37,16 @@ import com.example.game.model.AnimState
 import com.example.game.model.CombatActionState
 import com.example.game.model.Direction8
 import com.example.game.model.EnemyArchetype
+import com.example.game.model.EnemyRuntime
 import com.example.game.model.NpcId
 import com.example.game.model.PlayableCharacterId
 import com.example.game.model.PropType
+import com.example.game.model.TelegraphLevel
 import com.example.game.model.TimePhase
 import com.example.game.model.WeatherType
 import com.example.game.model.WorldProp
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -74,8 +80,11 @@ fun WorldCanvasView(
             val map = WorldMaps.getMap(engine.currentMapId)
             val viewW = size.width
             val viewH = size.height
-            // Landscape-tuned zoom for 32x32 HD pixel tiles (shows rich village vistas cleanly)
-            val zoom = (minOf(viewW, viewH) / 360f).coerceIn(1.8f, 3.6f)
+            // Hi-res landscape-tuned zoom clamped via GameBalance constants
+            val zoom = (minOf(viewW, viewH) / 310f).coerceIn(
+                GameBalance.CAMERA_ZOOM_MIN,
+                GameBalance.CAMERA_ZOOM_MAX
+            )
 
             val visibleWorldW = viewW / zoom
             val visibleWorldH = viewH / zoom
@@ -102,6 +111,7 @@ fun WorldCanvasView(
             val tileAnimFrame = (engine.worldAnimTime * 3.5f).toInt()
             val tileSize = map.tileSize
             val tileSizeInt = tileSize.toInt()
+            val liveEnemiesOnMap = engine.enemies.filter { it.mapId == engine.currentMapId && !it.defeated }
 
             withTransform({
                 scale(zoom, zoom, pivot = Offset.Zero)
@@ -128,17 +138,33 @@ fun WorldCanvasView(
                     }
                 }
 
-                // 2. Ground Portals (drawn beneath characters/stalls)
+                // 2. Ground Portals & Pounce Landing Shadows (drawn beneath characters/props)
                 val mapProps = engine.props.filter { it.mapId == engine.currentMapId }
                 for (prop in mapProps) {
                     if (prop.type == PropType.DOOR_PORTAL) {
                         drawPortalMarker(prop, engine.worldAnimTime)
                     }
                 }
+                for (enemy in liveEnemiesOnMap) {
+                    if (enemy.hasPounceShadow) {
+                        val pulse = 0.65f + 0.35f * abs(sin(engine.worldAnimTime * 14f))
+                        drawOval(
+                            color = Color(0x8814040C),
+                            topLeft = Offset(enemy.pounceTargetX - 18f, enemy.pounceTargetY - 7f),
+                            size = Size(36f, 14f)
+                        )
+                        drawOval(
+                            color = Color(0xFFE03131).copy(alpha = pulse),
+                            topLeft = Offset(enemy.pounceTargetX - 19f, enemy.pounceTargetY - 8f),
+                            size = Size(38f, 16f),
+                            style = Stroke(width = 1.6f)
+                        )
+                    }
+                }
 
-                // 3. Y-Sorted 2.5D Layer (Stalls, Potted Plants, Benches, Chests, NPCs, Enemies, Player)
+                // 3. Y-Sorted 2.5D Layer (Props, NPCs, Enemies, Player)
                 data class RenderEntry(val sortY: Float, val draw: DrawScope.() -> Unit)
-                val renderList = ArrayList<RenderEntry>(64)
+                val renderList = ArrayList<RenderEntry>(80)
 
                 for (prop in mapProps) {
                     if (prop.type == PropType.DOOR_PORTAL) continue
@@ -153,15 +179,20 @@ fun WorldCanvasView(
                     val n = npc
                     renderList.add(RenderEntry(n.y) {
                         val npcState = if (n.isMoving) AnimState.WALK else AnimState.IDLE
-                        val frame = (n.animTime * 6f).toInt()
+                        // Relaxed ~5.6 fps walk cycle cadence so strolling townsfolk look calm & upright
+                        val walkFrame = (n.animTime * 5.6f).toInt()
                         val animFrames = PixelArtSprites.getNpcAnimFrames(n.id)
                         val spriteImg = animFrames?.let {
                             when (npcState) {
-                                AnimState.WALK -> if ((frame and 1) == 0) it.runA else it.runB
+                                AnimState.WALK -> if (it.walkFrames.isNotEmpty()) {
+                                    it.walkFrames[walkFrame % it.walkFrames.size]
+                                } else it.idle
                                 else -> it.idle
                             }
                         }
-                        val fallbackBmp = if (spriteImg == null) PixelArtSprites.getNpcFrame(n.id, n.facing, n.isMoving, frame) else null
+                        val fallbackBmp = if (spriteImg == null) {
+                            PixelArtSprites.getNpcFrame(n.id, n.facing, n.isMoving, walkFrame)
+                        } else null
                         val targetH = when (n.id) {
                             NpcId.PUCK -> 28f
                             NpcId.PLUM, NpcId.BEATRICE -> 40f
@@ -182,7 +213,8 @@ fun WorldCanvasView(
                             hasMultiFrame = animFrames?.isMultiFrame == true,
                             fallbackBitmap = fallbackBmp,
                             targetHeight = targetH,
-                            isFloating = n.id == NpcId.PUCK
+                            isFloating = n.id == NpcId.PUCK,
+                            tintHex = PixelArtSprites.getNpcTintHex(n.id)
                         )
                         drawContext.canvas.nativeCanvas.save()
                         drawContext.canvas.nativeCanvas.scale(0.35f, 0.35f, n.x, n.y - targetH - 4f)
@@ -197,34 +229,53 @@ fun WorldCanvasView(
                     })
                 }
 
-                for (enemy in engine.enemies) {
-                    if (enemy.mapId != engine.currentMapId || enemy.defeated) continue
+                for (enemy in liveEnemiesOnMap) {
                     val e = enemy
                     renderList.add(RenderEntry(e.y) {
                         val isWindup = e.attackWindup > 0f
-                        val frame = if (isWindup) (e.animTime * 11f).toInt() else (e.animTime * 8f).toInt()
                         val eState = when {
-                            e.hurtTimer > 0f -> AnimState.HURT
+                            e.hurtTimer > 0f || e.staggerTimer > 0f -> AnimState.HURT
                             isWindup -> AnimState.ATTACK
-                            else -> AnimState.WALK
+                            e.isSprinting -> AnimState.RUN
+                            e.isMoving -> AnimState.WALK
+                            else -> AnimState.IDLE
                         }
-                        val atkProg = if (isWindup) (1f - (e.attackWindup / 0.45f).coerceIn(0f, 1f)) else 0f
+                        val walkFrame = (e.animTime * 6.0f).toInt()
+                        val runFrame = (e.animTime * 9.5f).toInt()
+                        val windupDenom = e.attackWindupMax.coerceAtLeast(0.18f)
+                        val atkProg = if (isWindup) (1f - (e.attackWindup / windupDenom).coerceIn(0f, 1f)) else 0f
                         val animFrames = PixelArtSprites.getEnemyAnimFrames(e.archetype)
                         val spriteImg = animFrames?.let {
                             when (eState) {
                                 AnimState.ATTACK -> it.attack
-                                AnimState.WALK -> if ((frame and 1) == 0) it.runA else it.runB
+                                AnimState.RUN -> if ((runFrame and 1) == 0) it.runA else it.runB
+                                AnimState.WALK -> if (it.walkFrames.isNotEmpty()) {
+                                    it.walkFrames[walkFrame % it.walkFrames.size]
+                                } else it.idle
                                 else -> it.idle
                             }
                         }
                         val fallbackBmp = if (spriteImg == null) {
-                            PixelArtSprites.getEnemyFrame(e.archetype, e.facing, e.hurtTimer > 0f, isWindup, frame)
+                            PixelArtSprites.getEnemyFrame(
+                                archetype = e.archetype,
+                                facing = e.facing,
+                                isHurt = e.hurtTimer > 0f || e.staggerTimer > 0f,
+                                isAttacking = isWindup,
+                                frameIndex = if (e.isSprinting) runFrame else walkFrame,
+                                isMoving = e.isMoving || e.isSprinting
+                            )
                         } else null
                         val targetH = when (e.archetype) {
                             EnemyArchetype.WOLGARM_PUP -> 42f
+                            EnemyArchetype.WOLGARM_ALPHA -> 56f
                             EnemyArchetype.SLUM_BRUTE -> 54f
+                            EnemyArchetype.ELSA_BOSS -> 51f
                             else -> 48f
                         }
+
+                        // Ground telegraph rings beneath enemy sprite
+                        drawEnemyTelegraph(e, targetH, engine.worldAnimTime, labelPaint)
+
                         drawCharacterSprite(
                             x = e.x,
                             y = e.y,
@@ -237,17 +288,32 @@ fun WorldCanvasView(
                             spriteImg = spriteImg,
                             hasMultiFrame = animFrames?.isMultiFrame == true,
                             fallbackBitmap = fallbackBmp,
-                            targetHeight = targetH
+                            targetHeight = targetH,
+                            airborneZ = e.airborneZ,
+                            tintHex = e.tintHex
                         )
-                        if (e.hp < e.maxHp || e.archetype == EnemyArchetype.ELSA_BOSS) {
-                            val ratio = (e.hp.toFloat() / e.maxHp).coerceIn(0f, 1f)
-                            val barY = e.y - targetH - 4f
-                            drawRect(Color(0xCC140E1C), Offset(e.x - 14f, barY), Size(28f, 3.5f))
+
+                        // Overhead compact HP bar
+                        if (e.hp < e.maxHp || e.archetype == EnemyArchetype.ELSA_BOSS || e.archetype == EnemyArchetype.WOLGARM_ALPHA) {
+                            val ratio = (e.hp.toFloat() / e.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val barW = if (e.archetype == EnemyArchetype.ELSA_BOSS || e.archetype == EnemyArchetype.WOLGARM_ALPHA) 34f else 28f
+                            val barY = e.y - targetH - e.airborneZ - 5f
+                            drawRect(Color(0xCC140E1C), Offset(e.x - barW / 2f, barY), Size(barW, 3.6f))
                             drawRect(
-                                if (e.archetype == EnemyArchetype.ELSA_BOSS) Color(0xFFA855F7) else Color(0xFFE0485A),
-                                Offset(e.x - 14f, barY),
-                                Size(28f * ratio, 3.5f)
+                                when (e.archetype) {
+                                    EnemyArchetype.ELSA_BOSS -> Color(0xFFA855F7)
+                                    EnemyArchetype.WOLGARM_ALPHA -> Color(0xFFFF8833)
+                                    else -> Color(0xFFE0485A)
+                                },
+                                Offset(e.x - barW / 2f, barY),
+                                Size(barW * ratio, 3.6f)
                             )
+                        }
+
+                        // Elsa taunt speech bubble (or mini-boss callout)
+                        val taunt = e.tauntText
+                        if (e.tauntTimer > 0f && !taunt.isNullOrBlank()) {
+                            drawTauntBubble(e.x, e.y - targetH - e.airborneZ - 14f, taunt, labelPaint)
                         }
                     })
                 }
@@ -256,23 +322,35 @@ fun WorldCanvasView(
                 renderList.add(RenderEntry(p.y) {
                     val poseIdx = engine.combatController.resolvePlayerPoseIndex(p)
                     val atkProg = when (p.combatActionState) {
-                        CombatActionState.ATTACK_WINDUP -> 0.16f
-                        CombatActionState.ATTACK_STRIKE -> 0.55f
-                        CombatActionState.ATTACK_RECOVERY -> 0.88f
-                        else -> if (p.animState == AnimState.ATTACK) 1f - (p.attackAnimTimer / 0.28f).coerceIn(0f, 1f) else 0f
+                        CombatActionState.ATTACK_WINDUP, CombatActionState.KICK_WINDUP -> 0.16f
+                        CombatActionState.ATTACK_STRIKE, CombatActionState.KICK_STRIKE, CombatActionState.PUSH_SHOVE -> 0.56f
+                        CombatActionState.ATTACK_RECOVERY, CombatActionState.KICK_RECOVERY -> 0.88f
+                        else -> if (p.animState == AnimState.ATTACK || p.animState == AnimState.KICK) {
+                            1f - (p.attackAnimTimer / 0.28f).coerceIn(0f, 1f)
+                        } else 0f
                     }
-                    val frame = if (p.animState == AnimState.ATTACK) (atkProg * 3.99f).toInt().coerceIn(0, 3) else (p.animTime * 8f).toInt()
+                    // Calm ~6.2 fps upright walk cycle for strolling, crisp faster stride only when sprinting
+                    val walkFrame = (p.animTime * 6.2f).toInt()
+                    val runFrame = (p.animTime * 9.5f).toInt()
+                    val fallbackFrame = when (p.animState) {
+                        AnimState.ATTACK, AnimState.KICK, AnimState.PUSH -> (atkProg * 3.99f).toInt().coerceIn(0, 3)
+                        AnimState.RUN -> runFrame
+                        else -> walkFrame
+                    }
                     val animFrames = PixelArtSprites.getPlayerAnimFrames(p.activeCharacter)
                     val spriteImg = animFrames?.let {
-                        when (poseIdx) {
-                            3 -> it.attack
-                            1 -> it.runA
-                            2 -> it.runB
+                        when {
+                            p.animState == AnimState.ATTACK || p.animState == AnimState.KICK || p.animState == AnimState.PUSH || poseIdx == 3 -> it.attack
+                            p.animState == AnimState.WALK -> if (it.walkFrames.isNotEmpty()) {
+                                it.walkFrames[walkFrame % it.walkFrames.size]
+                            } else it.idle
+                            p.animState == AnimState.RUN -> if ((runFrame and 1) == 0) it.runA else it.runB
+                            p.animState == AnimState.DODGE -> it.runA
                             else -> it.idle
                         }
                     }
                     val fallbackBmp = if (spriteImg == null) {
-                        PixelArtSprites.getPlayerFrame(p.activeCharacter, p.facing, p.animState, frame)
+                        PixelArtSprites.getPlayerFrame(p.activeCharacter, p.facing, p.animState, fallbackFrame)
                     } else null
                     val targetH = if (p.activeCharacter == PlayableCharacterId.BEATRICE) 42f else 48f
                     drawCharacterSprite(
@@ -283,7 +361,7 @@ fun WorldCanvasView(
                         animTime = p.animTime,
                         attackProgress = atkProg,
                         isHurt = p.hurtTimer > 0f,
-                        isBlocking = p.isBlocking,
+                        isBlocking = p.isBlocking || p.animState == AnimState.GUARD,
                         spriteImg = spriteImg,
                         hasMultiFrame = animFrames?.isMultiFrame == true,
                         fallbackBitmap = fallbackBmp,
@@ -296,7 +374,7 @@ fun WorldCanvasView(
 
                 // 4. Combat Effects & Floating Damage Numbers
                 for (ef in engine.effects) {
-                    val alpha = (ef.life / ef.maxLife).coerceIn(0f, 1f)
+                    val alpha = (ef.life / ef.maxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
                     val baseCol = Color(ef.colorHex).copy(alpha = alpha)
                     when (ef.kind) {
                         "slash" -> {
@@ -308,7 +386,7 @@ fun WorldCanvasView(
                                 useCenter = false,
                                 topLeft = Offset(ef.x - ef.radius, ef.y - ef.radius),
                                 size = Size(ef.radius * 2f, ef.radius * 2f),
-                                style = Stroke(width = 7.2f)
+                                style = Stroke(width = 7.2f, cap = StrokeCap.Round)
                             )
                             drawArc(
                                 color = Color.White.copy(alpha = alpha * 0.92f),
@@ -317,7 +395,62 @@ fun WorldCanvasView(
                                 useCenter = false,
                                 topLeft = Offset(ef.x - ef.radius * 0.92f, ef.y - ef.radius * 0.92f),
                                 size = Size(ef.radius * 1.84f, ef.radius * 1.84f),
-                                style = Stroke(width = 2.6f)
+                                style = Stroke(width = 2.6f, cap = StrokeCap.Round)
+                            )
+                        }
+                        "kukri" -> {
+                            // Spinning curved silver-crimson kukri dagger projectile
+                            val spinDeg = (engine.worldAnimTime * 960f) % 360f
+                            val r = ef.radius.coerceIn(7f, 18f)
+                            withTransform({
+                                translate(ef.x, ef.y)
+                                rotate(spinDeg, pivot = Offset.Zero)
+                            }) {
+                                val blade = Path().apply {
+                                    moveTo(-r * 0.65f, 0f)
+                                    quadraticTo(0f, -r * 0.65f, r * 0.90f, -r * 0.12f)
+                                    quadraticTo(r * 0.18f, r * 0.15f, -r * 0.50f, r * 0.25f)
+                                    close()
+                                }
+                                drawPath(blade, color = Color(0xFFE6ECF8).copy(alpha = alpha))
+                                drawPath(blade, color = Color(0xFFFF3860).copy(alpha = alpha * 0.9f), style = Stroke(width = 1.6f))
+                                drawCircle(Color(0xFFFF3860).copy(alpha = alpha * 0.35f), radius = r * 0.85f, style = Stroke(width = 1.4f))
+                            }
+                        }
+                        "dust" -> {
+                            // Soft ground puff expanding as it fades
+                            val curR = ef.radius * (1.35f - alpha * 0.45f)
+                            drawCircle(
+                                color = Color(0xFFE4D8C2).copy(alpha = alpha * 0.45f),
+                                radius = curR,
+                                center = Offset(ef.x, ef.y)
+                            )
+                            drawCircle(
+                                color = Color(0xFFF6EFE0).copy(alpha = alpha * 0.32f),
+                                radius = curR * 0.65f,
+                                center = Offset(ef.x + curR * 0.35f, ef.y - curR * 0.22f)
+                            )
+                        }
+                        "shockwave" -> {
+                            // Heavy expanding impact wave ring (haymaker, wall-splat, ground slam)
+                            val progress = 1f - alpha
+                            val curR = ef.radius * (0.45f + progress * 0.85f)
+                            drawCircle(
+                                color = baseCol.copy(alpha = alpha * 0.28f),
+                                radius = curR,
+                                center = Offset(ef.x, ef.y)
+                            )
+                            drawCircle(
+                                color = baseCol,
+                                radius = curR,
+                                center = Offset(ef.x, ef.y),
+                                style = Stroke(width = (6.0f * alpha).coerceAtLeast(1.8f))
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = alpha * 0.85f),
+                                radius = curR * 0.78f,
+                                center = Offset(ef.x, ef.y),
+                                style = Stroke(width = 2.0f)
                             )
                         }
                         "ice" -> {
@@ -436,14 +569,15 @@ fun WorldCanvasView(
                     }
                 }
 
-                // 6. Warm Point Light Halos (always subtle glow on fires/crystals, stronger at Dusk/Night/Interior)
+                // 6. Warm Point Light Halos (dimmed slightly during HEAVY_RAIN)
                 val isDark = map.isInterior || hud.timePhase == TimePhase.DUSK || hud.timePhase == TimePhase.NIGHT
-                val lightAlphaScale = if (isDark) 1f else 0.42f
+                val rainDim = if (hud.weather == WeatherType.HEAVY_RAIN && !map.isInterior) 0.68f else 1f
+                val lightAlphaScale = (if (isDark) 1f else 0.42f) * rainDim
                 for (prop in mapProps) {
                     if (prop.type == PropType.TORCH || prop.type == PropType.LANTERN || prop.type == PropType.CAMPFIRE || prop.type == PropType.SAVE_CRYSTAL) {
                         val flicker = 1f + 0.08f * sin(engine.worldAnimTime * 8f + prop.x)
                         val baseColor = if (prop.type == PropType.SAVE_CRYSTAL) Color(0xFF7BE3FF) else Color(0xFFFFB347)
-                        val lightRadius = if (isDark) 72f * flicker else 46f * flicker
+                        val lightRadius = (if (isDark) 72f else 46f) * flicker * (if (hud.weather == WeatherType.HEAVY_RAIN && !map.isInterior) 0.86f else 1f)
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(baseColor.copy(alpha = 0.34f * lightAlphaScale), Color.Transparent),
@@ -466,7 +600,6 @@ fun WorldCanvasView(
                         end = Offset(viewW, viewH)
                     )
                 )
-                // Subtle Octopath-style diagonal golden sunbeams from top-left
                 val beamAlpha = if (hud.timePhase == TimePhase.MORNING) 0.075f else 0.055f
                 for (i in 0..2) {
                     val xStart = viewW * (0.08f + i * 0.28f)
@@ -495,9 +628,11 @@ fun WorldCanvasView(
 
             if (hud.weather == WeatherType.FOG) {
                 drawRect(Color(0x2AD8DCE8))
+            } else if (hud.weather == WeatherType.HEAVY_RAIN && !map.isInterior) {
+                drawRect(Color(0x220B182E))
             }
 
-            // Soft framing vignette for premium RPG polish
+            // 8. Soft framing vignette for premium RPG polish
             drawRect(
                 Brush.radialGradient(
                     colors = listOf(Color.Transparent, Color(0x4D080610)),
@@ -505,8 +640,181 @@ fun WorldCanvasView(
                     radius = maxOf(viewW, viewH) * 0.78f
                 )
             )
+
+            // 9. Dirt Kick Blind Vignette Overlay when player.blindTimer > 0
+            if (engine.player.blindTimer > 0f) {
+                val blindAlpha = (engine.player.blindTimer / 2.0f).coerceIn(0f, 1f)
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF2B2118).copy(alpha = blindAlpha * 0.28f),
+                            Color(0xFF140D08).copy(alpha = blindAlpha * 0.88f)
+                        ),
+                        center = Offset(viewW / 2f, viewH / 2f),
+                        radius = minOf(viewW, viewH) * 0.42f
+                    )
+                )
+            }
+
+            // 10. Spirit Sensing Offscreen Threat Chevrons (Emilia/Beatrice/Subaru Spirit skill)
+            if (engine.combatController.skillModifiers.spiritSensing) {
+                val pad = 34f
+                val cx = viewW / 2f
+                val cy = viewH / 2f
+                val pulse = 0.65f + 0.35f * abs(sin(engine.worldAnimTime * 6.5f))
+                for (enemy in liveEnemiesOnMap) {
+                    val sx = (enemy.x - camX) * zoom
+                    val sy = (enemy.y - camY) * zoom
+                    if (sx in 0f..viewW && sy in 0f..viewH) continue
+                    val angle = atan2(sy - cy, sx - cx)
+                    val ix = (cx + cos(angle) * (cx - pad)).coerceIn(pad, viewW - pad)
+                    val iy = (cy + sin(angle) * (cy - pad)).coerceIn(pad, viewH - pad)
+                    val col = if (enemy.archetype == EnemyArchetype.ELSA_BOSS || enemy.archetype == EnemyArchetype.WOLGARM_ALPHA) {
+                        Color(0xFFFF4D6D).copy(alpha = pulse)
+                    } else {
+                        Color(0xFF9BE7FF).copy(alpha = pulse)
+                    }
+                    withTransform({
+                        translate(ix, iy)
+                        rotate(Math.toDegrees(angle.toDouble()).toFloat(), pivot = Offset.Zero)
+                    }) {
+                        val chevron = Path().apply {
+                            moveTo(14f, 0f)
+                            lineTo(-8f, -10f)
+                            lineTo(-3f, 0f)
+                            lineTo(-8f, 10f)
+                            close()
+                        }
+                        drawPath(chevron, color = col)
+                        drawPath(chevron, color = Color.White.copy(alpha = pulse * 0.8f), style = Stroke(width = 1.6f))
+                    }
+                }
+            }
         }
     }
+}
+
+private fun DrawScope.drawEnemyTelegraph(
+    e: EnemyRuntime,
+    targetH: Float,
+    worldAnimTime: Float,
+    labelPaint: Paint
+) {
+    val pulse = 0.58f + 0.42f * abs(sin(worldAnimTime * 16f))
+    val level = if (e.windedTimer > 0f && e.telegraphLevel == TelegraphLevel.NONE) {
+        TelegraphLevel.GOLD_WINDED
+    } else {
+        e.telegraphLevel
+    }
+    when (level) {
+        TelegraphLevel.NONE -> return
+        TelegraphLevel.WHITE_YELLOW -> {
+            drawOval(
+                color = Color(0xFFFFF3B0).copy(alpha = 0.34f * pulse),
+                topLeft = Offset(e.x - 16f, e.y - 6f),
+                size = Size(32f, 12f)
+            )
+            drawCircle(
+                color = Color(0xFFFFE066).copy(alpha = pulse),
+                radius = 5.5f * pulse,
+                center = Offset(e.x + e.facing.dx * 10f, e.y - targetH * 0.55f)
+            )
+        }
+        TelegraphLevel.AMBER_BREAK -> {
+            val r = 18f + 2.5f * pulse
+            drawOval(
+                color = Color(0xFFFF922B).copy(alpha = 0.28f),
+                topLeft = Offset(e.x - r, e.y - r * 0.38f),
+                size = Size(r * 2f, r * 0.76f)
+            )
+            drawOval(
+                color = Color(0xFFFFA94D).copy(alpha = pulse),
+                topLeft = Offset(e.x - r, e.y - r * 0.38f),
+                size = Size(r * 2f, r * 0.76f),
+                style = Stroke(width = 2.4f)
+            )
+        }
+        TelegraphLevel.RED_UNBLOCKABLE -> {
+            val r = 20f + 3f * pulse
+            drawOval(
+                color = Color(0xFFE03131).copy(alpha = 0.35f * pulse),
+                topLeft = Offset(e.x - r, e.y - r * 0.40f),
+                size = Size(r * 2f, r * 0.80f)
+            )
+            drawOval(
+                color = Color(0xFFFF4D6D).copy(alpha = pulse),
+                topLeft = Offset(e.x - r, e.y - r * 0.40f),
+                size = Size(r * 2f, r * 0.80f),
+                style = Stroke(width = 2.8f)
+            )
+        }
+        TelegraphLevel.RED_GRAB_BANG -> {
+            val r = 19f + 2f * pulse
+            drawOval(
+                color = Color(0xFFFF2E4C).copy(alpha = pulse),
+                topLeft = Offset(e.x - r, e.y - r * 0.38f),
+                size = Size(r * 2f, r * 0.76f),
+                style = Stroke(width = 2.6f)
+            )
+            val bangY = e.y - targetH - e.airborneZ - 11f
+            drawContext.canvas.nativeCanvas.save()
+            drawContext.canvas.nativeCanvas.scale(0.56f, 0.56f, e.x, bangY)
+            labelPaint.color = android.graphics.Color.rgb(255, 72, 92)
+            drawContext.canvas.nativeCanvas.drawText("!", e.x, bangY, labelPaint)
+            drawContext.canvas.nativeCanvas.restore()
+        }
+        TelegraphLevel.BLUE_PARRY -> {
+            drawCircle(
+                color = Color(0xFF7BE3FF).copy(alpha = pulse),
+                radius = targetH * 0.42f,
+                center = Offset(e.x, e.y - targetH * 0.48f),
+                style = Stroke(width = 2.6f)
+            )
+        }
+        TelegraphLevel.GOLD_WINDED -> {
+            drawOval(
+                color = Color(0xFFFFD43B).copy(alpha = 0.36f * pulse),
+                topLeft = Offset(e.x - 19f, e.y - 7f),
+                size = Size(38f, 14f)
+            )
+            drawOval(
+                color = Color(0xFFFFE066).copy(alpha = pulse),
+                topLeft = Offset(e.x - 19f, e.y - 7f),
+                size = Size(38f, 14f),
+                style = Stroke(width = 2.0f)
+            )
+            val txtY = e.y - targetH - e.airborneZ - 10f
+            drawContext.canvas.nativeCanvas.save()
+            drawContext.canvas.nativeCanvas.scale(0.32f, 0.32f, e.x, txtY)
+            labelPaint.color = android.graphics.Color.rgb(255, 224, 102)
+            drawContext.canvas.nativeCanvas.drawText("WINDED", e.x, txtY, labelPaint)
+            drawContext.canvas.nativeCanvas.restore()
+        }
+    }
+}
+
+private fun DrawScope.drawTauntBubble(x: Float, y: Float, text: String, labelPaint: Paint) {
+    val clipped = text.take(36)
+    val boxW = (clipped.length * 3.8f + 12f).coerceIn(38f, 136f)
+    val boxH = 12f
+    drawRoundRect(
+        color = Color(0xDE160B24),
+        topLeft = Offset(x - boxW / 2f, y - boxH),
+        size = Size(boxW, boxH),
+        cornerRadius = CornerRadius(3f, 3f)
+    )
+    drawRoundRect(
+        color = Color(0xFFE056FD),
+        topLeft = Offset(x - boxW / 2f, y - boxH),
+        size = Size(boxW, boxH),
+        cornerRadius = CornerRadius(3f, 3f),
+        style = Stroke(width = 1.0f)
+    )
+    drawContext.canvas.nativeCanvas.save()
+    drawContext.canvas.nativeCanvas.scale(0.28f, 0.28f, x, y - 3.2f)
+    labelPaint.color = android.graphics.Color.rgb(255, 236, 250)
+    drawContext.canvas.nativeCanvas.drawText(clipped, x, y - 3.2f, labelPaint)
+    drawContext.canvas.nativeCanvas.restore()
 }
 
 private fun DrawScope.drawPortalMarker(prop: WorldProp, animTime: Float) {
@@ -537,21 +845,25 @@ private fun DrawScope.drawCharacterSprite(
     hasMultiFrame: Boolean,
     fallbackBitmap: ImageBitmap?,
     targetHeight: Float,
-    isFloating: Boolean = false
+    isFloating: Boolean = false,
+    airborneZ: Float = 0f,
+    tintHex: Long = 0L
 ) {
-    // 1. Grounded elliptical shadow
-    val shadowW = if (animState == AnimState.DODGE) targetHeight * 0.42f else targetHeight * 0.56f
+    // 1. Grounded elliptical shadow (stays on the ground & shrinks gently when airborne)
+    val airScale = (1f - (airborneZ / 72f)).coerceIn(0.45f, 1f)
+    val baseShadowW = if (animState == AnimState.DODGE) targetHeight * 0.42f else targetHeight * 0.56f
+    val shadowW = baseShadowW * airScale
     drawOval(
         color = Color(0x66080510),
         topLeft = Offset(x - shadowW / 2f, y - 4f),
-        size = Size(shadowW, 8.5f)
+        size = Size(shadowW, 8.5f * airScale)
     )
 
     if (spriteImg == null) {
         if (fallbackBitmap != null) {
             drawImage(
                 image = fallbackBitmap,
-                dstOffset = IntOffset((x - 23f).toInt(), (y - 42f).toInt()),
+                dstOffset = IntOffset((x - 23f).toInt(), (y - 42f - airborneZ).toInt()),
                 dstSize = IntSize(46, 46),
                 filterQuality = FilterQuality.None
             )
@@ -567,33 +879,33 @@ private fun DrawScope.drawCharacterSprite(
         else -> spriteImg.defaultFacesRight
     }
     val mirrorX = wantsRight != spriteImg.defaultFacesRight
+    val leanDir = if (wantsRight) 1f else -1f
 
     var offsetX = 0f
-    var offsetY = if (isFloating) -4f - 2.5f * sin(animTime * 4.5f) else 0f
+    var offsetY = (if (isFloating) -4f - 2.5f * sin(animTime * 4.5f) else 0f) - airborneZ
     var scaleX = 1f
     var scaleY = 1f
     var tiltDeg = 0f
 
     when (animState) {
         AnimState.IDLE -> {
-            val breath = sin(animTime * 3.8f)
-            scaleY = 1f + 0.02f * breath
-            scaleX = 1f - 0.012f * breath
+            val breath = sin(animTime * 3.4f)
+            scaleY = 1f + 0.018f * breath
+            scaleX = 1f - 0.010f * breath
         }
-        AnimState.WALK, AnimState.RUN -> {
-            val freq = if (animState == AnimState.RUN) 16f else 10.5f
-            val hop = abs(sin(animTime * freq))
-            if (hasMultiFrame) {
-                // Genuine multi-frame strips already animate leg/arm stride cleanly; keep vertical bounce crisp & subtle
-                offsetY -= hop * (if (animState == AnimState.RUN) 2.1f else 1.1f)
-            } else {
-                offsetY -= hop * (if (animState == AnimState.RUN) 4.2f else 2.6f)
-                tiltDeg = sin(animTime * freq) * (if (animState == AnimState.RUN) 5.5f else 3.2f)
-            }
-            if (animState == AnimState.RUN && hop < 0.35f) {
+        AnimState.WALK -> {
+            // Calm, upright strolling gait — minimal vertical bob, no frantic forward tilt
+            val bob = abs(sin(animTime * 6.2f))
+            offsetY -= bob * (if (hasMultiFrame) 0.7f else 1.4f)
+        }
+        AnimState.RUN -> {
+            val hop = abs(sin(animTime * 14f))
+            offsetY -= hop * (if (hasMultiFrame) 2.0f else 3.6f)
+            tiltDeg = 4.0f * leanDir
+            if (hop < 0.35f) {
                 drawCircle(
                     color = Color(0x55E8DFC8),
-                    radius = 3.2f,
+                    radius = 3.0f,
                     center = Offset(x - facing.dx * 8f, y - 1f)
                 )
             }
@@ -606,7 +918,6 @@ private fun DrawScope.drawCharacterSprite(
                 else -> 1.0f
             }
             if (!hasMultiFrame) {
-                val leanDir = if (wantsRight) 1f else -1f
                 tiltDeg = when {
                     attackProgress < 0.22f -> -7f * leanDir
                     attackProgress < 0.58f -> 9.5f * leanDir
@@ -619,8 +930,35 @@ private fun DrawScope.drawCharacterSprite(
             scaleX = 1.04f
             scaleY = 1.03f
         }
+        AnimState.KICK -> {
+            // Extended low/high kick lunge with dynamic rear counter-lean
+            val lunge = when {
+                attackProgress < 0.22f -> -3.0f
+                attackProgress < 0.62f -> 8.5f
+                else -> 2.0f
+            }
+            tiltDeg = -7.5f * leanDir
+            offsetX += facing.dx * lunge
+            offsetY += facing.dy * lunge - 2.2f
+            scaleX = 1.07f
+            scaleY = 0.98f
+        }
+        AnimState.GUARD -> {
+            // Braced defensive stance, slightly lowered center of gravity
+            scaleX = 1.04f
+            scaleY = 0.94f
+            tiltDeg = -3.0f * leanDir
+        }
+        AnimState.PUSH -> {
+            // Double-palm forward shove thrust
+            val thrust = if (attackProgress < 0.6f) 6.5f else 2.0f
+            offsetX += facing.dx * thrust
+            offsetY += facing.dy * thrust
+            tiltDeg = 6.5f * leanDir
+            scaleX = 1.06f
+            scaleY = 0.97f
+        }
         AnimState.DODGE -> {
-            val leanDir = if (wantsRight) 1f else -1f
             tiltDeg = 10f * leanDir
             offsetY -= 2.5f
             withTransform({
@@ -645,20 +983,36 @@ private fun DrawScope.drawCharacterSprite(
         AnimState.INTERACT -> {
             val nod = sin(animTime * 8f)
             offsetY -= abs(nod) * 1.5f
-            tiltDeg = if (wantsRight) 4f else -4f
+            tiltDeg = 4f * leanDir
         }
     }
 
     if (isBlocking) {
+        val guardDeg = Math.toDegrees(atan2(facing.dy.toDouble(), facing.dx.toDouble())).toFloat()
+        val r = targetHeight * 0.48f
+        val cy = y - targetHeight * 0.45f - airborneZ
+        drawArc(
+            color = Color(0xBB7BE3FF),
+            startAngle = guardDeg - 58f,
+            sweepAngle = 116f,
+            useCenter = false,
+            topLeft = Offset(x - r, cy - r),
+            size = Size(r * 2f, r * 2f),
+            style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+        )
         drawCircle(
-            color = Color(0x777BE3FF),
-            radius = targetHeight * 0.48f,
-            center = Offset(x, y - targetHeight * 0.45f),
-            style = Stroke(width = 2.4f)
+            color = Color(0x447BE3FF),
+            radius = r * 0.92f,
+            center = Offset(x, cy),
+            style = Stroke(width = 1.6f)
         )
     }
 
-    val hurtFilter = if (isHurt) ColorFilter.tint(Color(0x88FF3850), BlendMode.SrcAtop) else null
+    val colorFilter = when {
+        isHurt -> ColorFilter.tint(Color(0x88FF3850), BlendMode.SrcAtop)
+        tintHex != 0L && tintHex != 0xFFFFFFFFL -> ColorFilter.tint(Color(tintHex), BlendMode.Modulate)
+        else -> null
+    }
 
     withTransform({
         translate(x + offsetX, y + offsetY)
@@ -669,7 +1023,7 @@ private fun DrawScope.drawCharacterSprite(
             image = spriteImg.bitmap,
             dstOffset = IntOffset((-drawW / 2f).toInt(), (-targetHeight).toInt()),
             dstSize = IntSize(drawW.toInt(), targetHeight.toInt()),
-            colorFilter = hurtFilter,
+            colorFilter = colorFilter,
             filterQuality = FilterQuality.None
         )
     }
@@ -744,4 +1098,3 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
 }
 
 private data class QuadSize(val w: Int, val h: Int, val offX: Float, val offY: Float)
-

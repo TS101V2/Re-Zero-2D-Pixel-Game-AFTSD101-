@@ -6,6 +6,7 @@ import com.example.game.model.CutsceneVisualKind
 import com.example.game.model.DialogueChoice
 import com.example.game.model.DialogueLine
 import com.example.game.model.DialogueNode
+import com.example.game.model.EquipmentCatalog
 import com.example.game.model.InventoryItem
 import com.example.game.model.ItemCategory
 import com.example.game.model.MapId
@@ -15,6 +16,7 @@ import com.example.game.model.PlayableCharacterId
 import com.example.game.model.QuestState
 import com.example.game.model.QuestStatus
 import com.example.game.model.RelationshipState
+import com.example.game.model.TimePhase
 
 object NarrativeDatabase {
 
@@ -89,8 +91,9 @@ object NarrativeDatabase {
         InventoryItem(
             id = "mabeast_fang",
             name = "Wolgarm Fang",
-            description = "Sharp fang dropped by a forest mabeast near Roswaal's domain.",
-            category = ItemCategory.QUEST
+            description = "Sharp fang dropped by a forest mabeast. Kadomon pays a hefty 180% side-income premium for these!",
+            category = ItemCategory.TRADE,
+            priceCopper = 30
         ),
         InventoryItem(
             id = "forbidden_page",
@@ -98,7 +101,12 @@ object NarrativeDatabase {
             description = "A glowing Yin-ink parchment sought by Beatrice of the Forbidden Library.",
             category = ItemCategory.QUEST
         )
-    ).associateBy { it.id }
+    ).let { core ->
+        val equipItems = EquipmentCatalog.all.values
+            .filter { it.id != "fists_placeholder" && core.none { c -> c.id == it.id } }
+            .map { EquipmentCatalog.toInventoryItem(it, qty = 1) }
+        (core + equipItems).associateBy { it.id }
+    }
 
     fun initialInventory(): List<InventoryItem> = listOf(
         allItems.getValue("convenience_bag").copy(quantity = 1),
@@ -204,17 +212,59 @@ object NarrativeDatabase {
         return base
     }
 
-    fun getShopItems(shopId: String): List<InventoryItem> = when (shopId) {
-        "kadomon_stand" -> listOf(
-            allItems.getValue("abble_fruit"),
-            allItems.getValue("healing_herb")
-        )
-        "bazaar_apothecary" -> listOf(
-            allItems.getValue("healing_herb"),
-            allItems.getValue("mana_crystal"),
-            allItems.getValue("wooden_club")
-        )
+    fun getShopItems(shopId: String): List<InventoryItem> =
+        getDynamicShopItems(shopId, loop = 1, timePhase = TimePhase.MORNING, permanentFlags = emptySet())
+
+    fun getDynamicShopItems(
+        shopId: String,
+        loop: Int,
+        timePhase: TimePhase,
+        permanentFlags: Set<String>
+    ): List<InventoryItem> = when (shopId) {
+        "kadomon_stand" -> buildList {
+            add(allItems.getValue("abble_fruit"))
+            add(allItems.getValue("healing_herb"))
+            add(allItems.getValue("appa_charm"))
+            if (timePhase == TimePhase.MORNING || timePhase == TimePhase.AFTERNOON) {
+                add(allItems.getValue("innkeeper_apron"))
+            }
+        }
+        "bazaar_apothecary" -> buildList {
+            // In Loop 1 afternoon/dusk, Felt steals the top healing salve shelf!
+            val feltDrained = loop == 1 && (timePhase == TimePhase.AFTERNOON || timePhase == TimePhase.DUSK)
+            if (!feltDrained) {
+                add(allItems.getValue("healing_herb"))
+            }
+            add(allItems.getValue("mana_crystal"))
+            add(allItems.getValue("cellphone_talisman"))
+            if (timePhase == TimePhase.DUSK || timePhase == TimePhase.NIGHT || "epilogue_completed" in permanentFlags) {
+                add(allItems.getValue("library_flower"))
+            }
+            add(allItems.getValue("wooden_club"))
+        }
+        "rom_fence" -> buildList {
+            add(allItems.getValue("wooden_club"))
+            add(allItems.getValue("worn_leather_jacket"))
+            if (loop >= 2 || timePhase == TimePhase.DUSK || timePhase == TimePhase.NIGHT) {
+                add(allItems.getValue("iron_pipe"))
+            }
+            add(allItems.getValue("healing_herb"))
+            if ("epilogue_completed" in permanentFlags) {
+                add(allItems.getValue("dragon_sword_replica"))
+            }
+        }
         else -> listOf(allItems.getValue("abble_fruit"))
+    }
+
+    fun isApothecaryDrainedByFelt(shopId: String, loop: Int, timePhase: TimePhase): Boolean =
+        shopId == "bazaar_apothecary" && loop == 1 &&
+            (timePhase == TimePhase.AFTERNOON || timePhase == TimePhase.DUSK)
+
+    fun shopDisplayName(shopId: String): String = when (shopId) {
+        "kadomon_stand" -> "KADOMON'S ABBLE STAND"
+        "bazaar_apothecary" -> "ROYAL BAZAAR APOTHECARY"
+        "rom_fence" -> "ROM'S LOOT CELLAR FENCE (+5% SELL)"
+        else -> "LUGUNICA MERCHANT"
     }
 
     fun buildDialogueForNpc(
@@ -475,6 +525,11 @@ object NarrativeDatabase {
                         text = "Show Flip Phone camera & wait for Elsa",
                         nextNodeId = "elsa_loop2_ambush",
                         setWorldFlag = "elsa_arrived_loop2"
+                    ),
+                    DialogueChoice(
+                        id = "rom_l2_fence",
+                        text = "Browse Rom's Fence & Gear (+5% sell rate)",
+                        openShopId = "rom_fence"
                     )
                 )
             )
@@ -487,7 +542,20 @@ object NarrativeDatabase {
                 DialogueLine("Subaru Natsuki", isSubaruSpeaking = true, emotion = "Determined", text = "Got it! $silverName, Puck, Felt—stick to the plan! Felt, the second you see an opening, sprint to the main street and bring Reinhard!")
             ),
             onFinishGiveItem = "wooden_club",
-            onFinishWorldFlag = "rom_gave_club"
+            onFinishWorldFlag = "rom_gave_club",
+            choices = listOf(
+                DialogueChoice(
+                    id = "rom_l4_fight",
+                    text = "Grab the oak club & hold the line!",
+                    giveItemId = "wooden_club",
+                    setWorldFlag = "rom_gave_club"
+                ),
+                DialogueChoice(
+                    id = "rom_l4_fence",
+                    text = "Trade gear at Rom's Fence first (+5% sell)",
+                    openShopId = "rom_fence"
+                )
+            )
         )
     }
 

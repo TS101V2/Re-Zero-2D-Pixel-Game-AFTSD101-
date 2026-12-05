@@ -1,5 +1,6 @@
 package com.example.game.graphics
 
+import com.example.game.engine.GameBalance
 import com.example.game.model.Direction8
 import com.example.game.model.EnemyArchetype
 import com.example.game.model.EnemyRuntime
@@ -306,6 +307,9 @@ object WorldMaps {
         WorldProp("torch_a2", PropType.TORCH, MapId.BACK_ALLEY, 608f, 400f, "Alley Torch"),
         WorldProp("barrel_a1", PropType.BARREL, MapId.BACK_ALLEY, 208f, 144f, "Alley Barrel"),
         WorldProp("crate_a1", PropType.CRATE, MapId.BACK_ALLEY, 238f, 144f, "Alley Crate"),
+        WorldProp("barrel_a2", PropType.BARREL, MapId.BACK_ALLEY, 712f, 152f, "Rusted Barrel"),
+        WorldProp("crate_a2", PropType.CRATE, MapId.BACK_ALLEY, 650f, 476f, "Stacked Crates"),
+        WorldProp("lantern_a1", PropType.LANTERN, MapId.BACK_ALLEY, 770f, 240f, "Alley Gate Lantern"),
 
         // Slums Portals & Props
         WorldProp("portal_slums_alley", PropType.DOOR_PORTAL, MapId.SLUMS_DISTRICT, 480f, 36f, "Up to Back Alley", MapId.BACK_ALLEY, 480f, 556f),
@@ -313,25 +317,40 @@ object WorldMaps {
         WorldProp("chest_slums", PropType.CHEST, MapId.SLUMS_DISTRICT, 160f, 544f, "Canal Crate", rewardItemId = "mana_crystal", rewardCoins = 40),
         WorldProp("campfire_slums", PropType.CAMPFIRE, MapId.SLUMS_DISTRICT, 288f, 336f, "Slums Campfire"),
         WorldProp("barrel_s1", PropType.BARREL, MapId.SLUMS_DISTRICT, 496f, 430f, "Cellar Barrel"),
+        WorldProp("crate_s1", PropType.CRATE, MapId.SLUMS_DISTRICT, 624f, 430f, "Salvage Crate"),
+        WorldProp("torch_s1", PropType.TORCH, MapId.SLUMS_DISTRICT, 430f, 96f, "Slums Gate Torch"),
+        WorldProp("bench_s1", PropType.WOOD_BENCH, MapId.SLUMS_DISTRICT, 224f, 336f, "Weathered Bench"),
+        WorldProp("sign_slums", PropType.SIGNPOST, MapId.SLUMS_DISTRICT, 578f, 372f, "Rom's Loot Cellar Sign"),
 
         // Loot Cellar Interior
         WorldProp("portal_cellar_exit", PropType.DOOR_PORTAL, MapId.LOOT_CELLAR, 320f, 464f, "Exit to Slums District", MapId.SLUMS_DISTRICT, 544f, 460f),
         WorldProp("torch_c1", PropType.TORCH, MapId.LOOT_CELLAR, 144f, 96f, "Cellar Torch"),
         WorldProp("torch_c2", PropType.TORCH, MapId.LOOT_CELLAR, 496f, 96f, "Cellar Torch"),
+        WorldProp("torch_c3", PropType.TORCH, MapId.LOOT_CELLAR, 144f, 352f, "Lower Cellar Torch"),
+        WorldProp("torch_c4", PropType.TORCH, MapId.LOOT_CELLAR, 496f, 352f, "Lower Cellar Torch"),
+        WorldProp("notice_cellar", PropType.NOTICE_BOARD, MapId.LOOT_CELLAR, 212f, 96f, "Rom's Fence Ledger", infoText = "ROM'S FENCE: No questions asked. +5% bonus coin on non-quest goods. Watch out for hooded buyers after dusk."),
         WorldProp("chest_cellar", PropType.CHEST, MapId.LOOT_CELLAR, 128f, 192f, "Rom's Pawned Chest", rewardItemId = "wooden_club", rewardCoins = 30),
         WorldProp("barrel_c1", PropType.BARREL, MapId.LOOT_CELLAR, 512f, 160f, "Ale Cask"),
+        WorldProp("barrel_c2", PropType.BARREL, MapId.LOOT_CELLAR, 512f, 196f, "Spiced Mead Cask"),
         WorldProp("crate_c1", PropType.CRATE, MapId.LOOT_CELLAR, 544f, 160f, "Fence Goods"),
 
         // Capital Inn Interior
         WorldProp("portal_inn_exit", PropType.DOOR_PORTAL, MapId.CAPITAL_INN, 320f, 464f, "Exit to Royal Plaza", MapId.ROYAL_PLAZA, 544f, 144f),
         WorldProp("hearth_inn", PropType.CAMPFIRE, MapId.CAPITAL_INN, 320f, 176f, "Inn Hearth"),
         WorldProp("plant_i1", PropType.POTTED_PLANT, MapId.CAPITAL_INN, 160f, 176f, "Inn Fern"),
+        WorldProp("plant_i2", PropType.POTTED_PLANT, MapId.CAPITAL_INN, 480f, 176f, "Inn Fern"),
+        WorldProp("lantern_i1", PropType.LANTERN, MapId.CAPITAL_INN, 200f, 384f, "Inn Warm Lantern"),
+        WorldProp("lantern_i2", PropType.LANTERN, MapId.CAPITAL_INN, 440f, 384f, "Inn Warm Lantern"),
+        WorldProp("barrel_i1", PropType.BARREL, MapId.CAPITAL_INN, 520f, 112f, "Cider Barrel"),
 
         // Forest Trail Portals & Props
         WorldProp("portal_forest_plaza", PropType.DOOR_PORTAL, MapId.FOREST_PATH, 32f, 192f, "Back to Royal Plaza", MapId.ROYAL_PLAZA, 936f, 304f),
         WorldProp("portal_forest_manor", PropType.DOOR_PORTAL, MapId.FOREST_PATH, 984f, 192f, "Enter Roswaal Manor Courtyard", MapId.ROSWALL_COURTYARD, 72f, 320f),
         WorldProp("chest_forest_folio", PropType.CHEST, MapId.FOREST_PATH, 784f, 448f, "Ancient Stone Chest", rewardItemId = "forbidden_page", rewardCoins = 50),
         WorldProp("campfire_forest", PropType.CAMPFIRE, MapId.FOREST_PATH, 512f, 144f, "Ranger Campfire"),
+        WorldProp("lantern_f1", PropType.LANTERN, MapId.FOREST_PATH, 160f, 172f, "Trail Lantern"),
+        WorldProp("lantern_f2", PropType.LANTERN, MapId.FOREST_PATH, 864f, 172f, "Manor Gate Lantern"),
+        WorldProp("barrel_f1", PropType.BARREL, MapId.FOREST_PATH, 476f, 144f, "Camp Supply Barrel"),
         WorldProp("sign_forest", PropType.SIGNPOST, MapId.FOREST_PATH, 120f, 156f, "Manor Trail Sign"),
 
         // Roswaal Manor Courtyard
@@ -348,8 +367,12 @@ object WorldMaps {
         WorldProp("chest_manor", PropType.CHEST, MapId.ROSWALL_COURTYARD, 824f, 544f, "Maid Garden Chest", rewardItemId = "healing_herb", rewardCoins = 60),
         WorldProp("lantern_m1", PropType.LANTERN, MapId.ROSWALL_COURTYARD, 352f, 288f, "Manor Lantern"),
         WorldProp("lantern_m2", PropType.LANTERN, MapId.ROSWALL_COURTYARD, 608f, 288f, "Manor Lantern"),
+        WorldProp("lantern_m3", PropType.LANTERN, MapId.ROSWALL_COURTYARD, 352f, 448f, "Courtyard Gate Lantern"),
+        WorldProp("lantern_m4", PropType.LANTERN, MapId.ROSWALL_COURTYARD, 608f, 448f, "Courtyard Gate Lantern"),
         WorldProp("plant_m1", PropType.POTTED_PLANT, MapId.ROSWALL_COURTYARD, 288f, 288f, "Manor Rose Pot"),
         WorldProp("plant_m2", PropType.POTTED_PLANT, MapId.ROSWALL_COURTYARD, 672f, 288f, "Manor Rose Pot"),
+        WorldProp("plant_m3", PropType.POTTED_PLANT, MapId.ROSWALL_COURTYARD, 256f, 448f, "Estate Hydrangea"),
+        WorldProp("plant_m4", PropType.POTTED_PLANT, MapId.ROSWALL_COURTYARD, 704f, 448f, "Estate Hydrangea"),
         WorldProp("bench_m1", PropType.WOOD_BENCH, MapId.ROSWALL_COURTYARD, 480f, 360f, "Courtyard Bench")
     )
 
@@ -514,6 +537,9 @@ object WorldMaps {
     }
 
     fun initialEnemies(loop: Int, permanentFlags: Set<String>): List<EnemyRuntime> {
+        fun sHp(base: Int) = (base * GameBalance.DIFFICULTY_HP_MULT).toInt()
+        fun sDmg(base: Int) = (base * GameBalance.DIFFICULTY_DMG_MULT).toInt()
+
         val list = mutableListOf(
             EnemyRuntime(
                 id = "thug_ton",
@@ -521,7 +547,8 @@ object WorldMaps {
                 archetype = EnemyArchetype.ALLEY_THUG,
                 mapId = MapId.BACK_ALLEY,
                 x = 360f, y = 268f, homeX = 360f, homeY = 268f,
-                hp = 55, maxHp = 55, attackDamage = 10, speed = 68f
+                hp = sHp(55), maxHp = sHp(55), attackDamage = sDmg(10), speed = 68f,
+                tintHex = 0xFFFFD8C4L
             ),
             EnemyRuntime(
                 id = "thug_chin",
@@ -529,7 +556,8 @@ object WorldMaps {
                 archetype = EnemyArchetype.ALLEY_THUG,
                 mapId = MapId.BACK_ALLEY,
                 x = 428f, y = 320f, homeX = 428f, homeY = 320f,
-                hp = 50, maxHp = 50, attackDamage = 9, speed = 72f
+                hp = sHp(50), maxHp = sHp(50), attackDamage = sDmg(9), speed = 72f,
+                tintHex = 0xFFC6E6FFL
             ),
             EnemyRuntime(
                 id = "thug_kan",
@@ -537,7 +565,8 @@ object WorldMaps {
                 archetype = EnemyArchetype.SLUM_BRUTE,
                 mapId = MapId.BACK_ALLEY,
                 x = 308f, y = 348f, homeX = 308f, homeY = 348f,
-                hp = 75, maxHp = 75, attackDamage = 13, speed = 60f
+                hp = sHp(75), maxHp = sHp(75), attackDamage = sDmg(13), speed = 60f,
+                tintHex = 0xFFDFCCFFL
             ),
             EnemyRuntime(
                 id = "slum_ambusher",
@@ -545,7 +574,8 @@ object WorldMaps {
                 archetype = EnemyArchetype.SLUM_BRUTE,
                 mapId = MapId.SLUMS_DISTRICT,
                 x = 348f, y = 388f, homeX = 348f, homeY = 388f,
-                hp = 80, maxHp = 80, attackDamage = 14, speed = 66f
+                hp = sHp(80), maxHp = sHp(80), attackDamage = sDmg(14), speed = 66f,
+                tintHex = 0xFFFFCCCCL
             ),
             EnemyRuntime(
                 id = "wolgarm_1",
@@ -553,7 +583,7 @@ object WorldMaps {
                 archetype = EnemyArchetype.WOLGARM_PUP,
                 mapId = MapId.FOREST_PATH,
                 x = 428f, y = 348f, homeX = 428f, homeY = 348f,
-                hp = 90, maxHp = 90, attackDamage = 16, speed = 86f
+                hp = sHp(90), maxHp = sHp(90), attackDamage = sDmg(16), speed = 86f
             ),
             EnemyRuntime(
                 id = "wolgarm_2",
@@ -561,7 +591,19 @@ object WorldMaps {
                 archetype = EnemyArchetype.WOLGARM_PUP,
                 mapId = MapId.FOREST_PATH,
                 x = 720f, y = 336f, homeX = 720f, homeY = 336f,
-                hp = 105, maxHp = 105, attackDamage = 18, speed = 90f
+                hp = sHp(105), maxHp = sHp(105), attackDamage = sDmg(18), speed = 90f,
+                tintHex = 0xFFD2C4FFL
+            ),
+            EnemyRuntime(
+                id = "wolgarm_alpha",
+                name = "Wolgarm Alpha — Pack Leader",
+                archetype = EnemyArchetype.WOLGARM_ALPHA,
+                mapId = MapId.FOREST_PATH,
+                x = 576f, y = 400f, homeX = 576f, homeY = 400f,
+                hp = sHp(165), maxHp = sHp(165), attackDamage = sDmg(22), speed = 96f,
+                aggroRange = 230f,
+                attackRange = 46f,
+                tintHex = 0xFFFFB0B8L
             )
         )
 
@@ -573,12 +615,12 @@ object WorldMaps {
                     archetype = EnemyArchetype.ELSA_BOSS,
                     mapId = MapId.LOOT_CELLAR,
                     x = 320f, y = 280f, homeX = 320f, homeY = 280f,
-                    hp = 360, maxHp = 360,
-                    attackDamage = if (loop < 4) 55 else 24,
-                    speed = if (loop < 4) 115f else 92f,
+                    hp = GameBalance.ELSA_BASE_HP, maxHp = GameBalance.ELSA_BASE_HP,
+                    attackDamage = if (loop < 4) 44 else 28,
+                    speed = if (loop < 4) 110f else 98f,
                     aggroRange = 360f,
-                    attackRange = 48f,
-                    magicShieldCharges = 1
+                    attackRange = 50f,
+                    magicShieldCharges = 2
                 )
             )
         }

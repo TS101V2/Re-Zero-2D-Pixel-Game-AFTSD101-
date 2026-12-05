@@ -223,8 +223,9 @@ fun MainMenuScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Inspired by Re:Zero − Starting Life in Another World (Vol. 1).", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                    Text("Desktop: WASD/Arrows Move • Shift Sprint • Space Attack • Q/F Special • C Dodge • E Interact • I/J/M Menus • 1-5 Switch Fighter.", color = EmiliaIce, style = MaterialTheme.typography.bodySmall)
-                    Text("Mobile: Left Thumbstick • Right Combat & Interact Cluster.", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    Text("Elsa Boss Track: \"Cataclysmic Molten Core\" — Jingle Punks (YouTube Audio Library, royalty-free). Optional drop-in: res/raw/music_boss_elsa.mp3 (or .ogg); procedural synth fallback plays automatically.", color = ParchmentGold, style = MaterialTheme.typography.bodySmall)
+                    Text("Desktop: WASD Move • Shift Sprint • Space Punch • K Kick • G Guard/Parry • V Push • Q/F Magic • C Dodge • E Interact • I/J/M Menus • 1-5 Party.", color = EmiliaIce, style = MaterialTheme.typography.bodySmall)
+                    Text("Mobile: Thumbstick + Multi-Touch Circular Action Ring (hold Guard + tap Punch for Guard-Counter!).", color = Color.White, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
@@ -303,7 +304,13 @@ fun ReturnByDeathOverlay(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text("TIMELINE REWIND", style = MaterialTheme.typography.labelLarge, color = RetroPixelGold)
                         Text("• World reset to Checkpoint (Loop #${hud.loopCount})", style = MaterialTheme.typography.bodySmall, color = Color.White)
-                        Text("• Retained: ${hud.persistentMemory.discoveredLore.size} Lore, ${hud.persistentMemory.unlockedCharacters.size} Allies, Boss Intel", style = MaterialTheme.typography.bodySmall, color = EmiliaIce)
+                        Text("• Retained: ${hud.persistentMemory.discoveredLore.size} Lore, ${hud.persistentMemory.bestiaryUnlocked.size} Bestiary, ${hud.persistentMemory.unlockedCharacters.size} Allies, Skills & Gear", style = MaterialTheme.typography.bodySmall, color = EmiliaIce)
+                        if (hud.persistentMemory.pendingSkillPoints > 0) {
+                            Text("• Death Insight: +${hud.persistentMemory.pendingSkillPoints} Skill Points gained!", style = MaterialTheme.typography.labelMedium, color = RetroPixelGold)
+                        }
+                        if (hud.lastRbdLabel.isNotBlank()) {
+                            Text("• Snapshot saved: ${hud.lastRbdLabel}", style = MaterialTheme.typography.labelSmall, color = SatellaViolet)
+                        }
                     }
                 }
             }

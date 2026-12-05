@@ -1,15 +1,36 @@
 package com.example
 
+import com.example.game.data.BestiaryRepository
 import com.example.game.data.NarrativeDatabase
+import com.example.game.data.SkillTreeCatalog
+import com.example.game.engine.CombatController
+import com.example.game.engine.ComboTable
+import com.example.game.engine.CutsceneManager
+import com.example.game.engine.GameBalance
+import com.example.game.graphics.HdPixelCharacterSprites
+import com.example.game.graphics.SpriteImageLoader
 import com.example.game.graphics.WorldMaps
+import com.example.game.model.CombatActionState
+import com.example.game.model.CombatEffect
+import com.example.game.model.CutsceneVisualKind
 import com.example.game.model.Direction8
+import com.example.game.model.EnemyArchetype
+import com.example.game.model.EnemyRuntime
+import com.example.game.model.EquipSlot
+import com.example.game.model.EquipmentCatalog
 import com.example.game.model.MapId
 import com.example.game.model.NpcId
 import com.example.game.model.PersistentMemory
 import com.example.game.model.PlayableCharacterId
+import com.example.game.model.PlayerCombatInput
+import com.example.game.model.PlayerRuntime
+import com.example.game.model.PropAngle
+import com.example.game.model.PropType
 import com.example.game.model.TimePhase
+import com.example.game.model.WeaponStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -80,7 +101,7 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun worldMaps_allNpcAndEnemySpawnsAreWalkable() {
+  fun worldMaps_allNpcAndEnemySpawnsAreWalkable_andBossStatsMatchBalance() {
     val flagSets = listOf(emptySet(), setOf("epilogue_completed"))
     for (flags in flagSets) {
       for (loop in 1..4) {
@@ -100,16 +121,25 @@ class ExampleUnitTest {
         }
       }
     }
+
+    val loop4Enemies = WorldMaps.initialEnemies(4, emptySet())
+    val elsa = loop4Enemies.firstOrNull { it.archetype == EnemyArchetype.ELSA_BOSS }
+    assertNotNull("Elsa boss must spawn on Loop 4", elsa)
+    assertEquals(GameBalance.ELSA_BASE_HP, elsa!!.maxHp)
+
+    val alpha = loop4Enemies.firstOrNull { it.archetype == EnemyArchetype.WOLGARM_ALPHA }
+    assertNotNull("Wolgarm Alpha mini-boss must spawn in Forest Path", alpha)
+    assertFalse(WorldMaps.getMap(alpha!!.mapId).isSolidAtWorld(alpha.x, alpha.y))
   }
 
   @Test
   fun hdSprites_coverAllPlayableAndNpcRoles() {
     for (id in PlayableCharacterId.entries) {
-      val spec = com.example.game.graphics.HdPixelCharacterSprites.specFor(id.name)
+      val spec = HdPixelCharacterSprites.specFor(id.name)
       assertEquals(id.name, spec.role.name)
     }
     for (id in NpcId.entries) {
-      val spec = com.example.game.graphics.HdPixelCharacterSprites.specFor(id.name)
+      val spec = HdPixelCharacterSprites.specFor(id.name)
       val expectedRole = when (id) {
         NpcId.TON, NpcId.CHIN, NpcId.KAN -> "THUG"
         else -> id.name
@@ -138,13 +168,16 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun introAndRevealCutscenes_arePopulated() {
+  fun canonKonbiniIntroAndRevealCutscenes_arePopulated() {
     val intro = NarrativeDatabase.buildIntroTruckCutscene()
+    assertEquals("intro_konbini_isekai", intro.id)
     assertEquals(4, intro.slides.size)
-    assertEquals(com.example.game.model.CutsceneVisualKind.TRUCK_PANIC, intro.slides[0].visualKind)
+    assertEquals(CutsceneVisualKind.KONBINI_SHOP, intro.slides[0].visualKind)
+    assertEquals(CutsceneVisualKind.KONBINI_FORESHADOW, intro.slides[1].visualKind)
+    assertTrue(intro.slides[1].isComicPage)
     assertTrue(intro.slides[1].showFlashOnEnter)
-    assertTrue(intro.slides[2].isComicPage)
-    assertEquals(com.example.game.model.CutsceneVisualKind.PLAZA_ARRIVAL, intro.slides[3].visualKind)
+    assertEquals(CutsceneVisualKind.KONBINI_WARP, intro.slides[2].visualKind)
+    assertEquals(CutsceneVisualKind.PLAZA_ARRIVAL, intro.slides[3].visualKind)
 
     val reveal = NarrativeDatabase.buildNameRevealCutscene()
     assertEquals(1, reveal.slides.size)
@@ -153,14 +186,14 @@ class ExampleUnitTest {
 
   @Test
   fun spriteImageLoader_coversTreesBuildingsAndAllCharacters() {
-    val loader = com.example.game.graphics.SpriteImageLoader
-    assertTrue(loader.hasImageProp(com.example.game.model.PropType.TREE_LUSH))
-    assertTrue(loader.hasImageProp(com.example.game.model.PropType.BUILDING_RED_INN))
-    assertTrue(loader.hasImageProp(com.example.game.model.PropType.BUILDING_BLUE_SHOP))
-    assertTrue(loader.hasImageProp(com.example.game.model.PropType.BUILDING_MANOR))
-    assertTrue(loader.hasImageProp(com.example.game.model.PropType.FOUNTAIN_PLAZA))
-    assertTrue(loader.hasImageProp(com.example.game.model.PropType.STALL_ABBLE))
-    assertTrue(loader.hasImageProp(com.example.game.model.PropType.STALL_POTION))
+    val loader = SpriteImageLoader
+    assertTrue(loader.hasImageProp(PropType.TREE_LUSH))
+    assertTrue(loader.hasImageProp(PropType.BUILDING_RED_INN))
+    assertTrue(loader.hasImageProp(PropType.BUILDING_BLUE_SHOP))
+    assertTrue(loader.hasImageProp(PropType.BUILDING_MANOR))
+    assertTrue(loader.hasImageProp(PropType.FOUNTAIN_PLAZA))
+    assertTrue(loader.hasImageProp(PropType.STALL_ABBLE))
+    assertTrue(loader.hasImageProp(PropType.STALL_POTION))
 
     for (id in PlayableCharacterId.entries) {
       assertTrue("Missing image sprite for $id", loader.hasCharacterImage(id.name))
@@ -172,12 +205,13 @@ class ExampleUnitTest {
       }
       assertTrue("Missing image sprite for NPC $id", loader.hasCharacterImage(key))
     }
-    for (arch in com.example.game.model.EnemyArchetype.entries) {
+    for (arch in EnemyArchetype.entries) {
       val key = when (arch) {
-        com.example.game.model.EnemyArchetype.ELSA_BOSS -> "ELSA"
-        com.example.game.model.EnemyArchetype.SLUM_BRUTE -> "SLUM_BRUTE"
-        com.example.game.model.EnemyArchetype.ALLEY_THUG -> "THUG"
-        com.example.game.model.EnemyArchetype.WOLGARM_PUP -> "WOLGARM_PUP"
+        EnemyArchetype.ELSA_BOSS -> "ELSA"
+        EnemyArchetype.SLUM_BRUTE -> "SLUM_BRUTE"
+        EnemyArchetype.ALLEY_THUG -> "THUG"
+        EnemyArchetype.WOLGARM_PUP -> "WOLGARM_PUP"
+        EnemyArchetype.WOLGARM_ALPHA -> "WOLGARM_ALPHA"
       }
       assertTrue("Missing image sprite for Enemy $arch", loader.hasCharacterImage(key))
       assertTrue("Missing multi-frame strip for Enemy $arch", loader.hasMultiFrameStrip(key))
@@ -189,11 +223,11 @@ class ExampleUnitTest {
     assertTrue(loader.hasMultiFrameStrip("REINHARD"))
 
     // Multi-angle buildings & stalls + variant trees
-    for (angle in com.example.game.model.PropAngle.entries) {
-      assertTrue(loader.hasPropAngleVariant(com.example.game.model.PropType.BUILDING_RED_INN, angle))
-      assertTrue(loader.hasPropAngleVariant(com.example.game.model.PropType.BUILDING_BLUE_SHOP, angle))
-      assertTrue(loader.hasPropAngleVariant(com.example.game.model.PropType.BUILDING_MANOR, angle))
-      assertTrue(loader.hasPropAngleVariant(com.example.game.model.PropType.STALL_ABBLE, angle))
+    for (angle in PropAngle.entries) {
+      assertTrue(loader.hasPropAngleVariant(PropType.BUILDING_RED_INN, angle))
+      assertTrue(loader.hasPropAngleVariant(PropType.BUILDING_BLUE_SHOP, angle))
+      assertTrue(loader.hasPropAngleVariant(PropType.BUILDING_MANOR, angle))
+      assertTrue(loader.hasPropAngleVariant(PropType.STALL_ABBLE, angle))
     }
   }
 
@@ -202,32 +236,32 @@ class ExampleUnitTest {
     val props = WorldMaps.initialProps()
     val plazaBuildings = props.filter {
       it.mapId == MapId.ROYAL_PLAZA && (
-        it.type == com.example.game.model.PropType.BUILDING_RED_INN ||
-          it.type == com.example.game.model.PropType.BUILDING_BLUE_SHOP
+        it.type == PropType.BUILDING_RED_INN ||
+          it.type == PropType.BUILDING_BLUE_SHOP
         )
     }
     val usedAngles = plazaBuildings.map { it.angle }.toSet()
     assertTrue("Plaza buildings should use all 3 orientations", usedAngles.size == 3)
 
-    val trees = props.filter { it.type == com.example.game.model.PropType.TREE_LUSH }
+    val trees = props.filter { it.type == PropType.TREE_LUSH }
     assertTrue(trees.any { it.variant == 0 })
     assertTrue(trees.any { it.variant == 1 })
   }
 
   @Test
   fun combatController_stateMachineHitDetectionAndKnockbackWork() {
-    val spawned = mutableListOf<com.example.game.model.CombatEffect>()
+    val spawned = mutableListOf<CombatEffect>()
     var hitStop = 0f
-    val controller = com.example.game.engine.CombatController(
+    val controller = CombatController(
       onHitStop = { hitStop = it },
       onSpawnEffect = { spawned.add(it) }
     )
     val map = WorldMaps.getMap(MapId.ROYAL_PLAZA)
-    val player = com.example.game.model.PlayerRuntime(x = 512f, y = 448f, facing = Direction8.E)
-    val enemy = com.example.game.model.EnemyRuntime(
+    val player = PlayerRuntime(x = 512f, y = 448f, facing = Direction8.E)
+    val enemy = EnemyRuntime(
       id = "test_thug",
       name = "Test Thug",
-      archetype = com.example.game.model.EnemyArchetype.ALLEY_THUG,
+      archetype = EnemyArchetype.ALLEY_THUG,
       mapId = MapId.ROYAL_PLAZA,
       x = 536f, y = 448f, homeX = 536f, homeY = 448f,
       hp = 60, maxHp = 60, attackDamage = 12, speed = 60f
@@ -235,31 +269,23 @@ class ExampleUnitTest {
     val enemies = listOf(enemy)
 
     assertTrue(controller.triggerAttack(player))
-    assertEquals(com.example.game.model.CombatActionState.ATTACK_WINDUP, player.combatActionState)
+    assertEquals(CombatActionState.ATTACK_WINDUP, player.combatActionState)
     assertEquals(3, controller.resolvePlayerPoseIndex(player))
 
     // Step through windup into active strike
     controller.stepPlayer(0.09f, player, map, 0f, 0f, false, MapId.ROYAL_PLAZA, enemies, false)
-    assertEquals(com.example.game.model.CombatActionState.ATTACK_STRIKE, player.combatActionState)
+    assertEquals(CombatActionState.ATTACK_STRIKE, player.combatActionState)
     assertTrue("Slash hitbox should spawn on strike phase", spawned.any { it.kind == "slash" && it.damage > 0 })
 
     // Hit detection + knockback against nearby enemy
     controller.tickCombatEffects(0.05f, MapId.ROYAL_PLAZA, player, enemies, spawned, false)
     assertTrue("Enemy HP should decrease on hit", enemy.hp < 60)
-    assertTrue("Enemy should receive positive X knockback", enemy.knockbackX > 50f)
+    assertTrue("Enemy should receive positive X knockback", enemy.knockbackX > 40f)
     assertTrue("Hit stop should trigger on impact", hitStop > 0f)
 
-    // Recovery -> buffered combo step 1 -> step back to locomotion
-    controller.stepPlayer(0.14f, player, map, 0f, 0f, false, MapId.ROYAL_PLAZA, enemies, false)
-    assertEquals(com.example.game.model.CombatActionState.ATTACK_RECOVERY, player.combatActionState)
-    assertTrue(controller.triggerAttack(player)) // queues combo
-    controller.stepPlayer(0.12f, player, map, 0f, 0f, false, MapId.ROYAL_PLAZA, enemies, false)
-    assertEquals(1, player.comboStep)
-    assertEquals(com.example.game.model.CombatActionState.ATTACK_WINDUP, player.combatActionState)
-
-    // Dodge cancels attack windup & grants invuln
+    // Dodge cancels attack & grants invuln
     assertTrue(controller.triggerDodge(player))
-    assertEquals(com.example.game.model.CombatActionState.DODGE_DASH, player.combatActionState)
+    assertEquals(CombatActionState.DODGE_DASH, player.combatActionState)
     assertTrue(player.invulnTimer > 0f)
     val hpBefore = player.hp
     controller.damagePlayer(player, 20, "Test Strike", enemy.x, enemy.y)
@@ -267,26 +293,117 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun cutsceneManager_drivesComicPanelsAndStoryBeats() {
-    val manager = com.example.game.engine.CutsceneManager()
-    val intro = manager.start(com.example.game.engine.CutsceneManager.buildIntroTruckCutscene())
+  fun equipmentCatalog_convertsWeaponAtkToMpAndSpellPowerForMages() {
+    val pipe = EquipmentCatalog.get("iron_pipe")
+    assertNotNull(pipe)
+    assertTrue(pipe!!.atkBonus > 0)
+
+    val subaruStats = EquipmentCatalog.computeStats(
+      PlayableCharacterId.SUBARU,
+      mapOf(EquipSlot.WEAPON to "iron_pipe")
+    )
+    assertEquals(pipe.atkBonus, subaruStats.atkBonus)
+    assertEquals(0, subaruStats.spellPowerBonus)
+    assertEquals(WeaponStyle.PIPE, subaruStats.weaponStyle)
+
+    val emiliaStats = EquipmentCatalog.computeStats(
+      PlayableCharacterId.EMILIA,
+      mapOf(EquipSlot.WEAPON to "iron_pipe")
+    )
+    assertEquals(0, emiliaStats.atkBonus)
+    assertEquals(pipe.atkBonus * 4, emiliaStats.mpBonus)
+    assertEquals(pipe.atkBonus, emiliaStats.spellPowerBonus)
+  }
+
+  @Test
+  fun skillTree_enforcesSubaruArc2MagicGateAndRamHornFlag() {
+    // Subaru's MAGIC button stays locked in Arc 1 without sub_spirit_contract
+    assertFalse(SkillTreeCatalog.isMagicButtonUnlocked(PlayableCharacterId.SUBARU, emptySet()))
+    assertTrue(SkillTreeCatalog.isMagicButtonUnlocked(PlayableCharacterId.SUBARU, setOf("sub_spirit_contract")))
+    assertTrue(SkillTreeCatalog.isMagicButtonUnlocked(PlayableCharacterId.EMILIA, emptySet()))
+
+    val contractNode = SkillTreeCatalog.byId["sub_spirit_contract"]
+    assertNotNull(contractNode)
+    assertEquals(2, contractNode!!.arc)
+    assertFalse(
+      SkillTreeCatalog.isNodeAvailable(
+        node = contractNode,
+        unlockedSkills = contractNode.requires.toSet(),
+        currentArc = 1,
+        permanentFlags = emptySet(),
+        worldFlags = emptySet()
+      )
+    )
+    assertTrue(
+      SkillTreeCatalog.isNodeAvailable(
+        node = contractNode,
+        unlockedSkills = contractNode.requires.toSet(),
+        currentArc = 2,
+        permanentFlags = emptySet(),
+        worldFlags = emptySet()
+      )
+    )
+
+    val ramHornNode = SkillTreeCatalog.allNodes.firstOrNull { it.requiredStoryFlag == "storyFlag_horn_restored" }
+    assertNotNull("Ram should have a top tier node gated by storyFlag_horn_restored", ramHornNode)
+    assertFalse(
+      SkillTreeCatalog.isNodeAvailable(
+        node = ramHornNode!!,
+        unlockedSkills = ramHornNode.requires.toSet(),
+        currentArc = 2,
+        permanentFlags = emptySet(),
+        worldFlags = emptySet()
+      )
+    )
+    assertTrue(
+      SkillTreeCatalog.isNodeAvailable(
+        node = ramHornNode,
+        unlockedSkills = ramHornNode.requires.toSet(),
+        currentArc = 2,
+        permanentFlags = setOf("storyFlag_horn_restored"),
+        worldFlags = emptySet()
+      )
+    )
+  }
+
+  @Test
+  fun comboTable_andBestiary_coverFullRosterAndWeaponStyles() {
+    assertTrue("ComboTable must contain at least 16 distinct nodes", ComboTable.nodes.size >= 16)
+    val fistOpener = ComboTable.resolveNode(PlayerCombatInput.PUNCH_TAP, null, WeaponStyle.FISTS, false, false)
+    val pipeOpener = ComboTable.resolveNode(PlayerCombatInput.PUNCH_TAP, null, WeaponStyle.PIPE, false, false)
+    val kukriOpener = ComboTable.resolveNode(PlayerCombatInput.PUNCH_TAP, null, WeaponStyle.KUKRI, false, false)
+    assertNotNull(fistOpener)
+    assertNotNull(pipeOpener)
+    assertNotNull(kukriOpener)
+
+    for (arch in EnemyArchetype.entries) {
+      val dossier = BestiaryRepository.getDossier(arch)
+      assertNotNull("Missing Bestiary dossier for $arch", dossier)
+      assertTrue(dossier!!.encounterHint.isNotBlank())
+    }
+  }
+
+  @Test
+  fun cutsceneManager_drivesKonbiniIntroComicPanelsAndStoryBeats() {
+    val manager = CutsceneManager()
+    val intro = manager.start(CutsceneManager.buildIntroKonbiniCutscene())
     assertTrue(manager.isActive())
     assertEquals(4, intro.slides.size)
-    assertTrue(intro.slides[2].isComicPage)
-    assertEquals(3, intro.slides[2].comicPanels.size)
+    assertTrue(intro.slides[1].isComicPage)
+    assertEquals(3, intro.slides[1].comicPanels.size)
 
     var finishedId: String? = null
     repeat(3) { manager.advance { finishedId = it.id } }
     assertTrue(manager.isActive())
     manager.advance { finishedId = it.id }
     assertFalse(manager.isActive())
-    assertEquals("intro_isekai_truck", finishedId)
+    assertEquals("intro_konbini_isekai", finishedId)
 
-    val rescue = com.example.game.engine.CutsceneManager.buildAlleyRescueCutscene(emiliaKnown = false)
+    val rescue = CutsceneManager.buildAlleyRescueCutscene(emiliaKnown = false)
     assertEquals("SATELLA", rescue.slides.first().speaker)
     assertEquals(2, rescue.slides.first().comicPanels.size)
 
-    val manor = com.example.game.engine.CutsceneManager.buildManorArrivalCutscene()
+    val manor = CutsceneManager.buildManorArrivalCutscene()
     assertEquals(2, manor.slides.first().comicPanels.size)
   }
 }

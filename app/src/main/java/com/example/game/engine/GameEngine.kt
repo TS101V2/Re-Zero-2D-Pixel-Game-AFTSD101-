@@ -1,21 +1,34 @@
 package com.example.game.engine
 
 import android.app.Application
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.game.data.BestiaryRepository
 import com.example.game.data.FullSavePayload
+import com.example.game.data.ImportValidationResult
 import com.example.game.data.NarrativeDatabase
+import com.example.game.data.SaveBackupEntity
 import com.example.game.data.SaveRepository
 import com.example.game.data.SaveSlotEntity
+import com.example.game.data.SkillTreeCatalog
 import com.example.game.graphics.WorldMaps
 import com.example.game.model.ActiveDialogueState
 import com.example.game.model.AnimState
+import com.example.game.model.CombatActionState
 import com.example.game.model.CombatEffect
+import com.example.game.model.ComboGrade
 import com.example.game.model.DialogueChoice
 import com.example.game.model.DialogueNode
 import com.example.game.model.Direction8
 import com.example.game.model.EnemyArchetype
 import com.example.game.model.EnemyRuntime
+import com.example.game.model.EquipSlot
+import com.example.game.model.EquipmentCatalog
 import com.example.game.model.GameSettings
 import com.example.game.model.HudUiState
 import com.example.game.model.InventoryItem
@@ -24,14 +37,17 @@ import com.example.game.model.MapId
 import com.example.game.model.NpcId
 import com.example.game.model.NpcRuntime
 import com.example.game.model.PersistentMemory
-import com.example.game.model.PlayerRuntime
 import com.example.game.model.PlayableCharacterId
+import com.example.game.model.PlayerCombatInput
+import com.example.game.model.PlayerRuntime
 import com.example.game.model.PropType
 import com.example.game.model.QuestState
 import com.example.game.model.QuestStatus
 import com.example.game.model.RelationshipState
 import com.example.game.model.ScreenRoute
+import com.example.game.model.ShopStockEntry
 import com.example.game.model.TimePhase
+import com.example.game.model.TradeResult
 import com.example.game.model.WeatherParticle
 import com.example.game.model.WeatherType
 import com.example.game.model.WorldProp
@@ -44,9 +60,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -54,8 +70,22 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
     private val repository = SaveRepository(application)
     val audio = AudioEngine()
+    val musicManager = MusicManager(application)
+
+    private val vibrator: Vibrator? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = application.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            application.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }.getOrNull()
 
     val saveSlots: StateFlow<List<SaveSlotEntity>> = repository.saveSlots
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val saveBackups: StateFlow<List<SaveBackupEntity>> = repository.saveBackups
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val settings: StateFlow<GameSettings> = repository.settingsFlow
@@ -104,10 +134,18 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     private var playSecondAccum: Float = 0f
     private var effectSeq: Long = 1L
     private var toastTimer: Float = 0f
+    private var tradePopupTimer: Float = 0f
     private var stepAudioTimer: Float = 0f
+    private var heartbeatTimer: Float = 0f
+    private var passiveRegenTimer: Float = 0f
+    private var magicFlashTimer: Float = 0f
     private var dialogueCharAccum: Float = 0f
-
+    private var activeMusicTheme: String = ""
     private var hasAnySaveCache: Boolean = false
+
+    // Per-loop merchant haggle state: shopId -> multiplier delta (-0.15 success, +0.05 fail)
+    private val haggleDeltaByShop = mutableMapOf<String, Float>()
+    private val haggleNoteByShop = mutableMapOf<String, String>()
 
     val cutsceneManager = CutsceneManager()
     val combatController: CombatController = CombatController(
@@ -118,6 +156,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             screenShakeMag = mag
         },
         onHitStop = { hitStopTimer = it },
+        onHaptic = { ms -> vibrateMs(ms) },
         onSpawnEffect = { ef -> effects.add(ef) },
         onLearnBossPattern = { pat ->
             memory = memory.copy(bossPatternsLearned = memory.bossPatternsLearned + pat)
@@ -125,9 +164,19 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         onEnemyDefeated = { enemy -> onEnemyDefeated(enemy) },
         onElsaReinhardFinale = { enemy ->
             enemy.defeated = true
+            awardSkillPoints(player.activeCharacter, GameBalance.SP_BOSS_CLEAR, "Boss survived!")
+            if (!memory.elsaKukriDropped) {
+                memory = memory.copy(elsaKukriDropped = true)
+                addItem("thief_kukri", 1)
+                showToast("Obtained Bowel Hunter's Kukri!")
+            }
             openDialogue(NarrativeDatabase.buildVictoryEpilogueNode())
+            syncMusicTheme()
         },
-        onPlayerFatalBlow = { sourceDesc ->
+        onPlayerFatalBlow = { sourceDesc, attackerArch ->
+            if (attackerArch != null) {
+                recordDeathKnowledge(attackerArch)
+            }
             _hudState.value = _hudState.value.copy(deathCause = sourceDesc)
         }
     )
@@ -140,6 +189,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 audio.sfxEnabled = s.sfxEnabled
                 audio.musicVolume = s.musicVolume
                 audio.sfxVolume = s.sfxVolume
+                musicManager.updateSettings(s.musicEnabled, s.musicVolume)
+                audio.externalMusicActive = musicManager.isPlayingBundledTrack()
             }
         }
         viewModelScope.launch {
@@ -147,11 +198,58 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 hasAnySaveCache = slots.isNotEmpty()
             }
         }
-        audio.startMusic("menu")
+        switchMusicTheme("menu")
         startGameLoop()
     }
 
+    private fun vibrateMs(durationMs: Long) {
+        if (!settings.value.hapticsEnabled) return
+        val v = vibrator ?: return
+        runCatching {
+            if (!v.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createOneShot(durationMs.coerceIn(5L, 120L), VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(durationMs.coerceIn(5L, 120L))
+            }
+        }
+    }
+
+    private fun switchMusicTheme(theme: String) {
+        if (activeMusicTheme == theme && (musicManager.isPlayingBundledTrack() || !audio.externalMusicActive)) {
+            return
+        }
+        activeMusicTheme = theme
+        val bundledPlaying = musicManager.playTheme(theme)
+        audio.externalMusicActive = bundledPlaying
+        audio.startMusic(theme)
+    }
+
+    private fun syncMusicTheme() {
+        val screen = _hudState.value.screen
+        when (screen) {
+            ScreenRoute.MAIN_MENU -> switchMusicTheme("menu")
+            ScreenRoute.RETURN_BY_DEATH -> switchMusicTheme("rbd")
+            ScreenRoute.PLAYING -> {
+                val liveElsa = enemies.firstOrNull {
+                    it.mapId == currentMapId && !it.defeated && it.archetype == EnemyArchetype.ELSA_BOSS
+                }
+                if (liveElsa != null) {
+                    audio.bossPhase = liveElsa.phase.coerceIn(1, 3)
+                    switchMusicTheme("boss")
+                } else {
+                    audio.bossPhase = 1
+                    switchMusicTheme(currentMapId.ambientTheme)
+                }
+            }
+        }
+    }
+
     fun hasSavedGame(): Boolean = hasAnySaveCache
+
+    private fun currentArc(): Int =
+        if ("epilogue_completed" in memory.permanentFlags) 2 else 1
 
     private fun isEmiliaNameKnown(): Boolean =
         "emilia_name_known" in memory.permanentFlags || "epilogue_completed" in memory.permanentFlags
@@ -165,19 +263,88 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun refreshSkillAndEquipModifiers(restoreVitals: Boolean = false) {
+        val mods = SkillTreeCatalog.computeModifiers(memory.unlockedSkills)
+        combatController.skillModifiers = mods
+        val eqStats = EquipmentCatalog.computeStats(player.activeCharacter, player.equipped)
+        player.equippedWeaponBonus = eqStats.atkBonus
+
+        val baseHp = player.activeCharacter.maxHp
+        val baseMp = player.activeCharacter.maxMp + eqStats.mpBonus
+        val hpRatio = if (player.maxHp > 0) player.hp.toFloat() / player.maxHp else 1f
+        val mpRatio = if (player.maxMp > 0) player.mp.toFloat() / player.maxMp else 1f
+        player.maxHp = baseHp
+        player.maxMp = baseMp
+        player.maxStamina = GameBalance.BASE_MAX_STAMINA * mods.maxStaminaMult
+        player.maxGuardMeter = GameBalance.BASE_MAX_GUARD_METER * mods.maxGuardMult
+        if (restoreVitals) {
+            player.hp = player.maxHp
+            player.mp = player.maxMp
+            player.stamina = player.maxStamina
+            player.guardMeter = player.maxGuardMeter
+        } else {
+            player.hp = (player.maxHp * hpRatio).toInt().coerceIn(1, player.maxHp)
+            player.mp = (player.maxMp * mpRatio).toInt().coerceIn(0, player.maxMp)
+            player.stamina = player.stamina.coerceIn(0f, player.maxStamina)
+            player.guardMeter = player.guardMeter.coerceIn(0f, player.maxGuardMeter)
+        }
+    }
+
+    private fun awardSkillPoints(charId: PlayableCharacterId, amount: Int, reason: String? = null) {
+        if (amount <= 0) return
+        val cur = memory.skillPoints[charId.name] ?: 0
+        val updated = memory.skillPoints.toMutableMap().apply { put(charId.name, cur + amount) }
+        memory = memory.copy(skillPoints = updated)
+        audio.playSfx("skill_unlock")
+        if (reason != null) {
+            showToast("+$amount SP (${charId.effectiveDisplayName(isEmiliaNameKnown())}): $reason")
+        }
+    }
+
+    private fun recordDeathKnowledge(arch: EnemyArchetype) {
+        val newlyDiscovered = arch.name !in memory.bestiaryUnlocked
+        val bestiary = memory.bestiaryUnlocked + arch.name
+        val claimed = memory.deathSpClaimedArchetypes
+        var pendingAdd = 0
+        val nextSp = memory.skillPoints.toMutableMap()
+        if (arch.name !in claimed) {
+            val key = player.activeCharacter.name
+            nextSp[key] = (nextSp[key] ?: 0) + GameBalance.SP_FIRST_DEATH_ARCHETYPE
+            pendingAdd = GameBalance.SP_FIRST_DEATH_ARCHETYPE
+        }
+        memory = memory.copy(
+            bestiaryUnlocked = bestiary,
+            skillPoints = nextSp,
+            pendingSkillPoints = memory.pendingSkillPoints + pendingAdd,
+            deathSpClaimedArchetypes = claimed + arch.name
+        )
+        if (newlyDiscovered) {
+            val title = BestiaryRepository.getDossier(arch)?.title ?: arch.name
+            showToast("Bestiary updated: $title (+${pendingAdd} SP)")
+        }
+    }
+
     fun startNewGame() {
-        memory = PersistentMemory(unlockedMechanics = emptySet())
+        memory = PersistentMemory(
+            unlockedMechanics = emptySet(),
+            skillPoints = mapOf(PlayableCharacterId.SUBARU.name to 1)
+        )
         playTimeSeconds = 0L
+        haggleDeltaByShop.clear()
+        haggleNoteByShop.clear()
+        player.equipped.clear()
+        player.equipped[EquipSlot.WEAPON] = "fists_placeholder"
         initWorldForLoop(loop = 1, isReset = false)
-        val intro = cutsceneManager.start(CutsceneManager.buildIntroTruckCutscene())
+        val intro = cutsceneManager.start(CutsceneManager.buildIntroKonbiniCutscene())
         _hudState.value = _hudState.value.copy(
             screen = ScreenRoute.PLAYING,
             activeCutscene = intro
         )
-        audio.startMusic(currentMapId.ambientTheme)
+        syncMusicTheme()
     }
 
     fun advanceCutscene() {
+        audio.playSfx("ui_confirm")
         val next = cutsceneManager.advance { completed ->
             completeCutscene(completed)
         }
@@ -187,6 +354,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     }
 
     fun skipCutscene() {
+        audio.playSfx("ui_move")
         cutsceneManager.skip { completed ->
             completeCutscene(completed)
         }
@@ -224,7 +392,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             dialogue = null,
             activeCutscene = null
         )
-        audio.startMusic("menu")
+        switchMusicTheme("menu")
     }
 
     private fun initWorldForLoop(loop: Int, isReset: Boolean) {
@@ -236,25 +404,38 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         player.x = if (currentMapId == MapId.ROYAL_PLAZA) 512f else checkpointX
         player.y = if (currentMapId == MapId.ROYAL_PLAZA) 448f else checkpointY
         player.activeCharacter = PlayableCharacterId.SUBARU
-        applyCharacterStats(PlayableCharacterId.SUBARU, restoreFull = true)
-        combatController.resetPlayerCombatState(player)
-        player.facing = Direction8.S
+        if (EquipSlot.WEAPON !in player.equipped) {
+            player.equipped[EquipSlot.WEAPON] = "fists_placeholder"
+        }
 
+        haggleDeltaByShop.clear()
+        haggleNoteByShop.clear()
         worldFlags.clear()
+
         if (!isReset) {
             copperCoins = 25
             inventory = NarrativeDatabase.initialInventory().toMutableList()
         } else {
-            // Preserve persistent memory relics across Return by Death!
+            // Preserve persistent memory relics & reset per-loop death SP claim tracking
             val persistentItems = inventory.filter { it.isPersistentMemory }
+            val keptGear = inventory.filter {
+                it.category == ItemCategory.WEAPON ||
+                    it.category == ItemCategory.ARMOR ||
+                    it.category == ItemCategory.ACCESSORY
+            }
             inventory = NarrativeDatabase.initialInventory().toMutableList()
-            persistentItems.forEach { pItem ->
+            (persistentItems + keptGear).forEach { pItem ->
                 if (inventory.none { it.id == pItem.id }) {
                     inventory.add(pItem)
                 }
             }
             copperCoins = copperCoins.coerceAtLeast(25)
+            memory = memory.copy(deathSpClaimedArchetypes = emptySet())
         }
+
+        refreshSkillAndEquipModifiers(restoreVitals = true)
+        combatController.resetPlayerCombatState(player)
+        player.facing = Direction8.S
 
         gameHour = if (loop == 4) 14.0f else 9.5f
         weather = when (loop) {
@@ -274,7 +455,9 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         props.clear()
         props.addAll(WorldMaps.initialProps())
         npcs.clear()
-        npcs.addAll(WorldMaps.initialNpcs(loop, memory.permanentFlags))
+        npcs.addAll(WorldMaps.initialNpcs(loop, memory.permanentFlags).onEach {
+            it.patrolPauseTimer = Random.nextFloat() * 3.0f + 1.2f
+        })
         enemies.clear()
         enemies.addAll(WorldMaps.initialEnemies(loop, memory.permanentFlags))
         effects.clear()
@@ -283,13 +466,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applyCharacterStats(charId: PlayableCharacterId, restoreFull: Boolean = false) {
-        val hpRatio = if (player.maxHp > 0) player.hp.toFloat() / player.maxHp else 1f
-        val mpRatio = if (player.maxMp > 0) player.mp.toFloat() / player.maxMp else 1f
         player.activeCharacter = charId
-        player.maxHp = charId.maxHp
-        player.maxMp = charId.maxMp
-        player.hp = if (restoreFull) charId.maxHp else (charId.maxHp * hpRatio).toInt().coerceIn(1, charId.maxHp)
-        player.mp = if (restoreFull) charId.maxMp else (charId.maxMp * mpRatio).toInt().coerceIn(0, charId.maxMp)
+        refreshSkillAndEquipModifiers(restoreVitals = restoreFull)
     }
 
     fun switchPlayableCharacter(charId: PlayableCharacterId) {
@@ -313,7 +491,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 if (ui.screen == ScreenRoute.PLAYING) {
                     runCatching {
                         if (ui.activeCutscene != null) {
-                            // Pause world simulation during fullscreen cutscenes
+                            // Pause simulation during fullscreen cutscene
                         } else if (ui.dialogue != null) {
                             tickDialogueReveal(dt)
                         } else if (ui.openMenuTab == null) {
@@ -324,6 +502,15 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                             if (toastTimer <= 0f) {
                                 _hudState.value = _hudState.value.copy(toastMessage = null)
                             }
+                        }
+                        if (tradePopupTimer > 0f) {
+                            tradePopupTimer -= dt
+                            if (tradePopupTimer <= 0f) {
+                                _hudState.value = _hudState.value.copy(tradePopup = null)
+                            }
+                        }
+                        if (magicFlashTimer > 0f) {
+                            magicFlashTimer = (magicFlashTimer - dt).coerceAtLeast(0f)
                         }
                     }
                 }
@@ -398,13 +585,31 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        if (player.mp < player.maxMp) {
-            if ((worldAnimTime * 10).toInt() % 15 == 0 && Random.nextFloat() < dt * 2f) {
-                player.mp = (player.mp + 1).coerceAtMost(player.maxMp)
+        // Low-HP heartbeat pulse under 25% HP
+        if (player.hp > 0 && player.hp <= (player.maxHp * 0.25f).toInt()) {
+            heartbeatTimer -= dt
+            if (heartbeatTimer <= 0f) {
+                heartbeatTimer = 1.45f
+                audio.playSfx("heartbeat_low")
+            }
+        } else {
+            heartbeatTimer = 0.2f
+        }
+
+        // Passive MP regen + Rem Oni Regen / Beatrice Forbidden Library mana regen
+        passiveRegenTimer += dt
+        if (passiveRegenTimer >= 1.5f) {
+            passiveRegenTimer -= 1.5f
+            val mods = combatController.skillModifiers
+            if (player.mp < player.maxMp) {
+                val mpGain = if (mods.libraryManaRegen && player.activeCharacter == PlayableCharacterId.BEATRICE) 4 else 1
+                player.mp = (player.mp + mpGain).coerceAtMost(player.maxMp)
+            }
+            if (mods.oniRegen && player.activeCharacter == PlayableCharacterId.REM && player.hp < player.maxHp) {
+                player.hp = (player.hp + 2).coerceAtMost(player.maxHp)
             }
         }
 
-        // CombatController handles state machine (Windup -> Strike -> Recovery, Dodge, Block, Hurt), knockback & movement
         val map = WorldMaps.getMap(currentMapId)
         val rawMx = (joyX + keyMoveX).coerceIn(-1f, 1f)
         val rawMy = (joyY + keyMoveY).coerceIn(-1f, 1f)
@@ -423,34 +628,48 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             val sprintActive = isSprinting && player.stamina > 4f && !player.isBlocking
             stepAudioTimer -= dt
             if (stepAudioTimer <= 0f) {
-                stepAudioTimer = if (sprintActive) 0.22f else 0.34f
+                stepAudioTimer = if (sprintActive) 0.23f else 0.38f
                 audio.playSfx("step")
             }
         }
 
-        // Update NPCs (gentle patrol)
+        // Update NPCs with calm upright strolls and natural idle pauses (no perpetual running!)
         for (npc in npcs) {
             if (npc.mapId != currentMapId) continue
             npc.animTime += dt
-            if (npc.patrolRadius > 0f) {
-                npc.patrolPhase += dt * 0.65f
-                val targetX = npc.homeX + cos(npc.patrolPhase) * npc.patrolRadius * 0.6f
-                val targetY = npc.homeY + sin(npc.patrolPhase * 0.7f) * npc.patrolRadius * 0.4f
-                val dx = targetX - npc.x
-                val dy = targetY - npc.y
-                val d = hypot(dx, dy)
-                if (d > 2f && !map.isSolidAtWorld(targetX, targetY)) {
-                    npc.x += dx * dt * 0.9f
-                    npc.y += dy * dt * 0.9f
-                    npc.facing = Direction8.fromVector(dx, dy, npc.facing)
-                    npc.isMoving = true
-                } else {
+            if (npc.patrolRadius <= 0f) {
+                npc.isMoving = false
+                continue
+            }
+            if (npc.patrolPauseTimer > 0f) {
+                npc.patrolPauseTimer -= dt
+                npc.isMoving = false
+                continue
+            }
+            npc.patrolPhase += dt * 0.42f
+            val targetX = npc.homeX + cos(npc.patrolPhase) * npc.patrolRadius * 0.55f
+            val targetY = npc.homeY + sin(npc.patrolPhase * 0.7f) * npc.patrolRadius * 0.35f
+            val dx = targetX - npc.x
+            val dy = targetY - npc.y
+            val d = hypot(dx, dy)
+            if (d > 2.4f && !map.isSolidAtWorld(targetX, targetY)) {
+                val stepSpeed = 24f // gentle town walk pace
+                val move = (stepSpeed * dt).coerceAtMost(d)
+                npc.x += (dx / d) * move
+                npc.y += (dy / d) * move
+                npc.facing = Direction8.fromVector(dx, dy, npc.facing)
+                npc.isMoving = true
+                if (Random.nextFloat() < dt * 0.28f) {
+                    npc.patrolPauseTimer = 2.4f + Random.nextFloat() * 2.4f
                     npc.isMoving = false
                 }
+            } else {
+                npc.isMoving = false
+                npc.patrolPauseTimer = 2.6f + Random.nextFloat() * 2.2f
             }
         }
 
-        // Update Enemies, Boss AI, Swept Hit Detection & Knockback via CombatController
+        // Update Enemies, adaptive AI, swept hits & knockback
         combatController.tickEnemies(dt, map, player, currentMapId, enemies)
         combatController.tickCombatEffects(
             dt = dt,
@@ -461,51 +680,139 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             reinhardRecruited = "reinhard_recruited" in worldFlags
         )
 
-        // Update Weather Particles
-        tickWeather(dt, map)
+        // Update Elsa boss music escalation dynamically during her 3-phase battle
+        val liveElsa = enemies.firstOrNull {
+            it.mapId == currentMapId && !it.defeated && it.archetype == EnemyArchetype.ELSA_BOSS
+        }
+        if (liveElsa != null) {
+            audio.bossPhase = liveElsa.phase.coerceIn(1, 3)
+            if (activeMusicTheme != "boss") switchMusicTheme("boss")
+        } else if (activeMusicTheme == "boss") {
+            syncMusicTheme()
+        }
 
+        tickWeather(dt, map)
         syncHud()
     }
 
     private fun onEnemyDefeated(enemy: EnemyRuntime) {
         enemy.defeated = true
-        copperCoins += when (enemy.archetype) {
-            EnemyArchetype.ELSA_BOSS -> 150
+        val coins = when (enemy.archetype) {
+            EnemyArchetype.ELSA_BOSS -> 180
+            EnemyArchetype.WOLGARM_ALPHA -> 95
             EnemyArchetype.WOLGARM_PUP -> 35
-            else -> 18
+            EnemyArchetype.SLUM_BRUTE -> 26
+            EnemyArchetype.ALLEY_THUG -> 18
         }
+        copperCoins += coins
+        audio.playSfx("enemy_die")
         audio.playSfx("coin")
 
-        if (enemy.archetype == EnemyArchetype.ALLEY_THUG || enemy.id == "thug_kan") {
-            updateQuestProgress("side_alley_brawl", 1, 3, "Back Alley thugs driven off!")
-        } else if (enemy.archetype == EnemyArchetype.WOLGARM_PUP) {
-            addItem("mabeast_fang", 1)
-            updateQuestProgress("side_mabeast_hunt", 1, 2, "Wolgarm pack cleared from Forest Trail!")
+        // Unlock bestiary entry on kill too
+        memory = memory.copy(bestiaryUnlocked = memory.bestiaryUnlocked + enemy.archetype.name)
+
+        // Track kills per active character -> +1 SP every 5 kills
+        val charKey = player.activeCharacter.name
+        val prevKills = memory.totalKillsByChar[charKey] ?: 0
+        val nextKills = prevKills + 1
+        memory = memory.copy(
+            totalKillsByChar = memory.totalKillsByChar.toMutableMap().apply { put(charKey, nextKills) }
+        )
+        if (nextKills % GameBalance.KILLS_PER_SKILL_POINT == 0) {
+            awardSkillPoints(player.activeCharacter, 1, "$nextKills victories")
+        }
+
+        when (enemy.archetype) {
+            EnemyArchetype.ALLEY_THUG, EnemyArchetype.SLUM_BRUTE -> {
+                if (enemy.id in setOf("thug_ton", "thug_chin", "thug_kan")) {
+                    updateQuestProgress("side_alley_brawl", 1, 3, "Back Alley thugs driven off!")
+                }
+                if (memory.loopCount >= 2 &&
+                    inventory.none { it.id == "iron_pipe" } &&
+                    Random.nextFloat() < GameBalance.DROP_CHANCE_IRON_PIPE
+                ) {
+                    addItem("iron_pipe", 1)
+                    showToast("Drop: Back-Alley Iron Pipe!")
+                }
+            }
+            EnemyArchetype.WOLGARM_PUP -> {
+                addItem("mabeast_fang", 1)
+                updateQuestProgress("side_mabeast_hunt", 1, 2, "Wolgarm pack cleared from Forest Trail!")
+            }
+            EnemyArchetype.WOLGARM_ALPHA -> {
+                addItem("mabeast_fang", 2)
+                awardSkillPoints(player.activeCharacter, GameBalance.SP_BOSS_CLEAR, "Wolgarm Alpha slain!")
+                showToast("Wolgarm Alpha defeated! +2 Wolgarm Fangs & +${coins}c")
+            }
+            EnemyArchetype.ELSA_BOSS -> {
+                awardSkillPoints(player.activeCharacter, GameBalance.SP_BOSS_CLEAR, "Elsa repelled!")
+                if (!memory.elsaKukriDropped) {
+                    memory = memory.copy(elsaKukriDropped = true)
+                    addItem("thief_kukri", 1)
+                    showToast("Drop: Bowel Hunter's Kukri!")
+                }
+                syncMusicTheme()
+            }
         }
         syncHud()
     }
 
-    fun triggerPlayerAttack() {
+    // ── UNIFIED COMBAT INPUTS (Phase 1 Circular Action Ring + Keyboard) ─────────────
+
+    fun handleCombatInput(input: PlayerCombatInput) {
         val ui = _hudState.value
-        if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) return
-        if ("COMBAT" !in memory.unlockedMechanics) return
-        combatController.triggerAttack(player)
+        if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) {
+            if (input == PlayerCombatInput.GUARD_HOLD_RELEASE) {
+                combatController.setBlocking(player, false)
+            }
+            return
+        }
+        if ("COMBAT" !in memory.unlockedMechanics && input != PlayerCombatInput.GUARD_HOLD_RELEASE) return
+
+        when (input) {
+            PlayerCombatInput.MAGIC -> {
+                triggerPlayerSpecial()
+                return
+            }
+            else -> {
+                combatController.handleCombatInput(player, input, currentMapId, enemies)
+            }
+        }
+        syncHud()
     }
+
+    fun triggerPlayerAttack() = handleCombatInput(PlayerCombatInput.PUNCH_TAP)
 
     fun triggerPlayerSpecial() {
         val ui = _hudState.value
         if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) return
-        if ("MAGIC" !in memory.unlockedMechanics) return
-        if (combatController.triggerSpecial(player)) {
+
+        val unlocked = SkillTreeCatalog.isMagicButtonUnlocked(player.activeCharacter, memory.unlockedSkills)
+        if (!unlocked) {
+            magicFlashTimer = 0.45f
+            vibrateMs(GameBalance.HAPTIC_TAP_MS)
+            audio.playSfx("ui_move")
+            showToast("Unlocks in Arc 2 — Spirit Contract")
             syncHud()
+            return
         }
+        val spellId = memory.boundSpells[player.activeCharacter.name]
+            ?: SkillTreeCatalog.unlockedSpellsFor(player.activeCharacter, memory.unlockedSkills).firstOrNull()?.id
+        val spell = spellId?.let { SkillTreeCatalog.allSpells[it] }
+        val customCost = spell?.mpCost
+        if (!combatController.triggerSpecial(player, customCost)) {
+            magicFlashTimer = 0.35f
+        }
+        syncHud()
     }
 
     fun triggerDodge() {
         val ui = _hudState.value
         if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) return
-        if ("DODGE" !in memory.unlockedMechanics) return
-        combatController.triggerDodge(player)
+        if ("DODGE" in memory.unlockedMechanics) {
+            combatController.triggerDodge(player)
+            syncHud()
+        }
     }
 
     fun setBlocking(blocking: Boolean) {
@@ -514,7 +821,15 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         syncHud()
     }
 
+    // ── RETURN BY DEATH & PRE-DEATH SNAPSHOT ────────────────────────────────────────
+
     fun triggerReturnByDeath(cause: String) {
+        val label = "RBD: ${cause.take(36)} (${currentMapId.displayName})"
+        val preDeathPayload = buildCurrentPayload()
+        viewModelScope.launch {
+            repository.createRbdAutosave(label = label, deathCause = cause, payload = preDeathPayload)
+        }
+
         val nextLoop = memory.loopCount + 1
         memory = memory.copy(
             loopCount = nextLoop,
@@ -522,25 +837,33 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             pastLoopDeathCauses = (memory.pastLoopDeathCauses + "Loop ${memory.loopCount}: $cause").takeLast(12),
             discoveredLore = (memory.discoveredLore + "Return by Death activates upon death, rewinding time to a saved checkpoint while preserving Subaru's memories.").distinct()
         )
+        audio.playSfx("rbd_sting")
+        vibrateMs(GameBalance.HAPTIC_PARRY_MS)
         _hudState.value = _hudState.value.copy(
             screen = ScreenRoute.RETURN_BY_DEATH,
             deathCause = cause,
+            lastRbdLabel = label,
             dialogue = null,
             openMenuTab = null,
             loopCount = nextLoop,
             totalDeaths = memory.totalDeaths,
             persistentMemory = memory
         )
-        audio.startMusic("rbd")
+        switchMusicTheme("rbd")
     }
 
     fun completeReturnByDeathRewind() {
+        val gainedSp = memory.pendingSkillPoints
+        memory = memory.copy(pendingSkillPoints = 0)
         initWorldForLoop(loop = memory.loopCount, isReset = true)
         _hudState.value = _hudState.value.copy(screen = ScreenRoute.PLAYING)
-        audio.startMusic(currentMapId.ambientTheme)
-        showToast("Loop ${memory.loopCount} began. Only you remember what happened.")
+        syncMusicTheme()
+        val spNote = if (gainedSp > 0) " (+$gainedSp SP retained from death!)" else ""
+        showToast("Loop ${memory.loopCount} began. Only you remember what happened.$spNote")
         autoSaveQuick()
     }
+
+    // ── INTERACTIONS & DIALOGUE ─────────────────────────────────────────────────────
 
     fun interactNearest() {
         val ui = _hudState.value
@@ -550,10 +873,9 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
         if (ui.openMenuTab != null) return
 
-        // Check nearby NPC first
         val nearNpc = npcs.filter { it.mapId == currentMapId }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
-        if (nearNpc != null && hypot(nearNpc.x - player.x, nearNpc.y - player.y) <= 48f) {
+        if (nearNpc != null && hypot(nearNpc.x - player.x, nearNpc.y - player.y) <= 52f) {
             when (nearNpc.id) {
                 NpcId.KADOMON, NpcId.INNKEEPER, NpcId.MERCHANT, NpcId.PLUM, NpcId.PUCK ->
                     unlockMechanics(setOf("MENU"))
@@ -575,10 +897,9 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Check nearby Boss/Hostile for story dialogue if Elsa
         val nearElsa = enemies.firstOrNull {
             it.mapId == currentMapId && !it.defeated && it.archetype == EnemyArchetype.ELSA_BOSS &&
-                hypot(it.x - player.x, it.y - player.y) <= 64f && "elsa_boss_started" !in worldFlags
+                hypot(it.x - player.x, it.y - player.y) <= 68f && "elsa_boss_started" !in worldFlags
         }
         if (nearElsa != null) {
             val node = NarrativeDatabase.buildDialogueForNpc(NpcId.ELSA, memory.loopCount, worldFlags, memory, false)
@@ -586,10 +907,9 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Check nearby Interactive Props (Portals, Chests, Save Crystals, Notice Boards, Stalls)
         val nearProp = props.filter { it.mapId == currentMapId && isInteractiveProp(it.type) }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
-        if (nearProp != null && hypot(nearProp.x - player.x, nearProp.y - player.y) <= 56f) {
+        if (nearProp != null && hypot(nearProp.x - player.x, nearProp.y - player.y) <= 58f) {
             handlePropInteraction(nearProp)
         }
     }
@@ -607,11 +927,11 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
             PropType.STALL_ABBLE -> {
                 unlockMechanics(setOf("MENU"))
-                _hudState.value = _hudState.value.copy(openMenuTab = "SHOP", activeShopId = "kadomon_stand")
+                openShop("kadomon_stand")
             }
             PropType.STALL_POTION -> {
                 unlockMechanics(setOf("MENU"))
-                _hudState.value = _hudState.value.copy(openMenuTab = "SHOP", activeShopId = "bazaar_apothecary")
+                openShop("bazaar_apothecary")
             }
             PropType.CHEST -> {
                 unlockMechanics(setOf("MENU"), "Satchel Inventory & Quests unlocked!")
@@ -623,7 +943,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                     prop.rewardItemId?.let { addItem(it, 1) }
                     audio.playSfx("coin")
                     val rewardName = prop.rewardItemId?.let { NarrativeDatabase.allItems[it]?.name } ?: "Coins"
-                    showToast("Opened ${prop.label}: +$rewardName & +${prop.rewardCoins} Copper!")
+                    showToast("Opened ${prop.label}: +$rewardName & +${prop.rewardCoins}c!")
                     if (prop.rewardItemId == "forbidden_page") {
                         updateQuestProgress("side_beatrice_folio", 1, 1, "Found Torn Library Folio for Beatrice!")
                     }
@@ -637,9 +957,11 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 checkpointY = player.y
                 player.hp = player.maxHp
                 player.mp = player.maxMp
-                audio.playSfx("heal")
+                player.stamina = player.maxStamina
+                player.guardMeter = player.maxGuardMeter
+                audio.playSfx("save_crystal")
                 autoSaveQuick()
-                showToast("Checkpoint updated & game saved! HP/MP restored.")
+                showToast("Checkpoint updated & game saved! Vitals restored.")
                 syncHud()
             }
             PropType.NOTICE_BOARD -> {
@@ -650,22 +972,31 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openShop(shopId: String) {
+        audio.playSfx("ui_confirm")
+        _hudState.value = _hudState.value.copy(
+            dialogue = null,
+            openMenuTab = "SHOP",
+            activeShopId = shopId
+        )
+        syncHud()
+    }
+
     fun warpToMap(target: MapId, x: Float, y: Float) {
         currentMapId = target
         player.x = x
         player.y = y
         effects.clear()
         seedWeatherParticles()
-        audio.startMusic(target.ambientTheme)
+        syncMusicTheme()
 
         when (target) {
-            MapId.BACK_ALLEY -> unlockMechanics(setOf("MENU", "COMBAT", "DODGE"), "Combat Unlocked: Attack, Block, Dodge & Sprint!")
+            MapId.BACK_ALLEY -> unlockMechanics(setOf("MENU", "COMBAT", "DODGE"), "Combat Unlocked: Action Ring, Parry & Dodge!")
             MapId.SLUMS_DISTRICT, MapId.LOOT_CELLAR, MapId.FOREST_PATH, MapId.ROSWALL_COURTYARD ->
-                unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"), "Spirit Arts & Party Switch unlocked!")
+                unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"), "Party Switch & Combat Skills unlocked!")
             else -> {}
         }
 
-        // Story auto-trigger: Loop 1 entering Loot Cellar at any time triggers Loop 1 Rom discovery & Death 1
         if (target == MapId.LOOT_CELLAR && memory.loopCount == 1 && "loop1_cellar_death" !in worldFlags) {
             openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, worldFlags, memory, false))
         } else if (target == MapId.LOOT_CELLAR && memory.loopCount >= 4 && "elsa_boss_started" !in worldFlags && "epilogue_completed" !in memory.permanentFlags) {
@@ -711,13 +1042,13 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             )
             return
         }
-        // End of lines: if choices exist, wait for choice click; otherwise finish node
         if (dlg.currentNode.choices.isEmpty()) {
             finishDialogueNode(dlg.currentNode)
         }
     }
 
     fun selectDialogueChoice(choice: DialogueChoice) {
+        audio.playSfx("ui_confirm")
         choice.setWorldFlag?.let { worldFlags.add(it) }
         choice.setMemoryFlag?.let {
             memory = memory.copy(permanentFlags = memory.permanentFlags + it)
@@ -726,6 +1057,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         if (choice.healPlayerFull) {
             player.hp = player.maxHp
             player.mp = player.maxMp
+            player.stamina = player.maxStamina
             audio.playSfx("heal")
         }
         choice.advanceTimeTo?.let {
@@ -746,17 +1078,13 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
 
         if (choice.openShopId != null) {
-            _hudState.value = _hudState.value.copy(
-                dialogue = null,
-                openMenuTab = "SHOP",
-                activeShopId = choice.openShopId
-            )
-            syncHud()
+            openShop(choice.openShopId)
             return
         }
 
         if (choice.triggerDeathReason != null) {
             _hudState.value = _hudState.value.copy(dialogue = null)
+            recordDeathKnowledge(EnemyArchetype.ELSA_BOSS)
             triggerReturnByDeath(choice.triggerDeathReason)
             return
         }
@@ -789,7 +1117,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             unlockMechanics(setOf("MENU"), "Satchel Bag, Map & Quests unlocked!")
         }
         if ("alley_rescued" in worldFlags) {
-            unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"), "Spirit Arts & Party Switch unlocked!")
+            unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"), "Party Switch & Combat Skills unlocked!")
             if ("alley_rescue_cutscene_seen" !in memory.permanentFlags) {
                 memory = memory.copy(permanentFlags = memory.permanentFlags + "alley_rescue_cutscene_seen")
                 val rescueSeq = cutsceneManager.start(CutsceneManager.buildAlleyRescueCutscene(isEmiliaNameKnown()))
@@ -798,14 +1126,21 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
 
         if (node.onFinishTriggerDeath != null) {
+            if (node.id == "rom_loop1_death" || node.onFinishTriggerDeath.contains("Elsa", ignoreCase = true)) {
+                recordDeathKnowledge(EnemyArchetype.ELSA_BOSS)
+            }
             triggerReturnByDeath(node.onFinishTriggerDeath)
             return
         }
         if (node.id == "reinhard_victory_epilogue" && "epilogue_completed" in memory.permanentFlags) {
+            val alreadyCelebrated = "emilia_name_known" in memory.permanentFlags
             memory = memory.copy(
                 permanentFlags = memory.permanentFlags + "emilia_name_known",
                 unlockedMechanics = memory.unlockedMechanics + setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY")
             )
+            if (!alreadyCelebrated) {
+                awardSkillPoints(PlayableCharacterId.SUBARU, GameBalance.SP_STORY_MILESTONE, "Arc 2 unlocked!")
+            }
             npcs.clear()
             npcs.addAll(WorldMaps.initialNpcs(memory.loopCount, memory.permanentFlags))
             quests = NarrativeDatabase.initialQuests(memory.loopCount, memory).toMutableList()
@@ -820,7 +1155,13 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     private fun unlockChar(charId: PlayableCharacterId) {
         unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"))
         if (charId !in memory.unlockedCharacters) {
-            memory = memory.copy(unlockedCharacters = memory.unlockedCharacters + charId)
+            val nextSp = memory.skillPoints.toMutableMap().apply {
+                if (charId.name !in this) put(charId.name, 2)
+            }
+            memory = memory.copy(
+                unlockedCharacters = memory.unlockedCharacters + charId,
+                skillPoints = nextSp
+            )
             showToast("${charId.effectiveDisplayName(isEmiliaNameKnown())} joined your playable party!")
         }
     }
@@ -862,27 +1203,62 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         val idx = quests.indexOfFirst { it.id == questId }
         if (idx >= 0) {
             val q = quests[idx]
+            val wasDone = q.status == QuestStatus.COMPLETED
             val nextProg = (q.progress + add).coerceAtMost(q.maxProgress.coerceAtLeast(maxVal))
             val done = nextProg >= q.maxProgress
             quests[idx] = q.copy(
                 progress = nextProg,
                 status = if (done) QuestStatus.COMPLETED else QuestStatus.ACTIVE
             )
-            if (done) showToast(toast)
+            if (done && !wasDone) {
+                awardSkillPoints(player.activeCharacter, GameBalance.SP_STORY_MILESTONE, q.title)
+                showToast(toast)
+            }
         }
     }
 
+    // ── INVENTORY & EQUIPMENT (Phase 3) ─────────────────────────────────────────────
+
     fun addItem(itemId: String, count: Int) {
-        val def = NarrativeDatabase.allItems[itemId] ?: return
-        if (itemId == "wooden_club") {
-            player.equippedWeaponBonus = 8
-        }
+        val def = NarrativeDatabase.allItems[itemId]
+            ?: EquipmentCatalog.get(itemId)?.let { EquipmentCatalog.toInventoryItem(it, count) }
+            ?: return
         val idx = inventory.indexOfFirst { it.id == itemId }
         if (idx >= 0) {
             inventory[idx] = inventory[idx].copy(quantity = inventory[idx].quantity + count)
         } else {
             inventory.add(def.copy(quantity = count))
         }
+        // Auto-equip first real weapon if Subaru is still bare-handed on pickup of wooden_club
+        val eqDef = EquipmentCatalog.get(itemId)
+        if (eqDef != null && eqDef.slot == EquipSlot.WEAPON && player.equipped[EquipSlot.WEAPON] in setOf(null, "fists_placeholder")) {
+            player.equipped[EquipSlot.WEAPON] = itemId
+            refreshSkillAndEquipModifiers()
+        }
+        syncHud()
+    }
+
+    fun equipItem(itemId: String) {
+        val def = EquipmentCatalog.get(itemId) ?: return
+        if (itemId != "fists_placeholder" && inventory.none { it.id == itemId && it.quantity > 0 }) {
+            showToast("You don't own ${def.name}.")
+            return
+        }
+        player.equipped[def.slot] = itemId
+        refreshSkillAndEquipModifiers()
+        audio.playSfx("ui_confirm")
+        showToast("Equipped ${def.name}!")
+        syncHud()
+    }
+
+    fun unequipSlot(slot: EquipSlot) {
+        if (slot == EquipSlot.WEAPON) {
+            player.equipped[EquipSlot.WEAPON] = "fists_placeholder"
+        } else {
+            player.equipped.remove(slot)
+        }
+        refreshSkillAndEquipModifiers()
+        audio.playSfx("ui_move")
         syncHud()
     }
 
@@ -890,6 +1266,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         val idx = inventory.indexOfFirst { it.id == itemId }
         if (idx < 0) return
         val item = inventory[idx]
+        if (EquipmentCatalog.get(itemId) != null) {
+            equipItem(itemId)
+            return
+        }
         if (item.category != ItemCategory.CONSUMABLE) {
             showToast(item.description)
             return
@@ -902,101 +1282,367 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         syncHud()
     }
 
-    fun buyShopItem(item: InventoryItem) {
-        if (copperCoins < item.priceCopper) {
-            showToast("Not enough Copper Coins!")
+    // ── SKILL TREE & SPELL LOADOUT (Phase 4) ────────────────────────────────────────
+
+    fun unlockSkillNode(nodeId: String) {
+        val node = SkillTreeCatalog.byId[nodeId] ?: return
+        val owner = node.branch.owner
+        val arc = currentArc()
+        if (node.id in memory.unlockedSkills) return
+        if (!SkillTreeCatalog.isNodeAvailable(node, memory.unlockedSkills, arc, memory.permanentFlags, worldFlags)) {
+            val note = node.gateNote.ifBlank {
+                if (node.arc > arc) "Locked until Arc ${node.arc}." else "Unlock prerequisite skill first."
+            }
+            showToast(note)
+            audio.playSfx("ui_move")
             return
         }
-        copperCoins -= item.priceCopper
-        addItem(item.id, 1)
-        audio.playSfx("coin")
-        showToast("Purchased ${item.name}!")
+        val availSp = memory.skillPoints[owner.name] ?: 0
+        if (availSp < node.costSp) {
+            showToast("Need ${node.costSp} SP (have $availSp SP).")
+            audio.playSfx("ui_move")
+            return
+        }
+        val nextSp = memory.skillPoints.toMutableMap().apply { put(owner.name, availSp - node.costSp) }
+        val nextBound = memory.boundSpells.toMutableMap()
+        if (node.id == "sub_spirit_contract") {
+            nextBound[PlayableCharacterId.SUBARU.name] = "shamak"
+        }
+        memory = memory.copy(
+            skillPoints = nextSp,
+            unlockedSkills = memory.unlockedSkills + node.id,
+            boundSpells = nextBound
+        )
+        refreshSkillAndEquipModifiers()
+        audio.playSfx("skill_unlock")
+        vibrateMs(GameBalance.HAPTIC_HIT_MS)
+        showToast("Unlocked ${node.title}: ${node.effectSummary}")
         syncHud()
     }
 
+    fun bindSpell(charId: PlayableCharacterId, spellId: String) {
+        val allowed = SkillTreeCatalog.unlockedSpellsFor(charId, memory.unlockedSkills)
+        if (allowed.none { it.id == spellId }) {
+            showToast("Spell not unlocked yet.")
+            return
+        }
+        val next = memory.boundSpells.toMutableMap().apply { put(charId.name, spellId) }
+        memory = memory.copy(boundSpells = next)
+        audio.playSfx("ui_confirm")
+        val spName = SkillTreeCatalog.allSpells[spellId]?.name ?: spellId
+        showToast("Bound $spName to MAGIC button!")
+        syncHud()
+    }
+
+    // ── TRADING, SELLING & HAGGLING (Phase 5) ───────────────────────────────────────
+
+    private fun effectiveBuyPrice(shopId: String, basePrice: Int): Int {
+        val eqStats = EquipmentCatalog.computeStats(player.activeCharacter, player.equipped)
+        val charmDisc = if (eqStats.hasShopDiscount) -GameBalance.APPA_CHARM_DISCOUNT else 0f
+        val haggle = haggleDeltaByShop[shopId] ?: 0f
+        val mult = (1f + charmDisc + haggle).coerceIn(0.65f, 1.25f)
+        return (basePrice * mult).roundToInt().coerceAtLeast(1)
+    }
+
+    fun computeSellPrice(shopId: String, item: InventoryItem): Int {
+        if (item.category == ItemCategory.QUEST || item.category == ItemCategory.MEMORY_RELIC || item.priceCopper <= 0) {
+            return 0
+        }
+        if (shopId == "kadomon_stand" && item.id == "mabeast_fang") {
+            val haggleBonus = if ((haggleDeltaByShop[shopId] ?: 0f) < 0f) GameBalance.HAGGLE_SUCCESS_DISCOUNT else 0f
+            return (item.priceCopper * (GameBalance.KADOMON_FANG_PREMIUM_PCT + haggleBonus)).roundToInt().coerceAtLeast(1)
+        }
+        var rate = GameBalance.SELL_REFUND_PCT
+        if (shopId == "rom_fence") rate += GameBalance.ROM_FENCE_BONUS_PCT
+        val haggle = haggleDeltaByShop[shopId] ?: 0f
+        if (haggle < 0f) rate += GameBalance.HAGGLE_SUCCESS_DISCOUNT
+        else if (haggle > 0f) rate -= GameBalance.HAGGLE_FAIL_PENALTY
+        return (item.priceCopper * rate.coerceIn(0.30f, 0.85f)).roundToInt().coerceAtLeast(1)
+    }
+
+    fun isItemEquipped(itemId: String): Boolean = itemId in player.equipped.values
+
+    private fun merchantNpcForShop(shopId: String): NpcId? = when (shopId) {
+        "kadomon_stand" -> NpcId.KADOMON
+        "rom_fence" -> NpcId.ROM
+        "bazaar_apothecary" -> NpcId.MERCHANT
+        else -> null
+    }
+
+    private fun haggleMinAffinity(shopId: String): Int = when (shopId) {
+        "kadomon_stand" -> GameBalance.HAGGLE_AFFINITY_KADOMON
+        "rom_fence" -> GameBalance.HAGGLE_AFFINITY_ROM
+        else -> 50
+    }
+
+    fun canHaggleAtShop(shopId: String): Boolean {
+        if (shopId in haggleDeltaByShop) return false
+        val npc = merchantNpcForShop(shopId) ?: return false
+        val aff = relationships[npc]?.affinity ?: 0
+        return aff >= haggleMinAffinity(shopId)
+    }
+
+    fun attemptHaggle(shopId: String): TradeResult {
+        if (shopId in haggleDeltaByShop) {
+            return TradeResult(false, "Already haggled with this merchant in Loop ${memory.loopCount}.")
+        }
+        val npc = merchantNpcForShop(shopId)
+            ?: return TradeResult(false, "Cannot haggle here.")
+        val aff = relationships[npc]?.affinity ?: 0
+        val minAff = haggleMinAffinity(shopId)
+        if (aff < minAff) {
+            val msg = "Requires $minAff affinity with ${npc.displayName} (currently $aff)."
+            showToast(msg)
+            return TradeResult(false, msg)
+        }
+        val modernBonus = if (combatController.skillModifiers.modernKnowledge) 0.25f else 0f
+        val chance = (0.48f + (aff - minAff) * 0.008f + modernBonus).coerceIn(0.35f, 0.92f)
+        val success = Random.nextFloat() < chance
+        return if (success) {
+            haggleDeltaByShop[shopId] = -GameBalance.HAGGLE_SUCCESS_DISCOUNT
+            val note = "Haggle won! -15% buy / +15% sell this loop."
+            haggleNoteByShop[shopId] = note
+            audio.playSfx("coin_sell")
+            showTradePopup("HAGGLE -15%!")
+            showToast(note)
+            syncHud()
+            TradeResult(true, note)
+        } else {
+            haggleDeltaByShop[shopId] = GameBalance.HAGGLE_FAIL_PENALTY
+            val note = "Haggle backfired! Prices +5% this loop."
+            haggleNoteByShop[shopId] = note
+            audio.playSfx("ui_move")
+            showTradePopup("PRICES +5%")
+            showToast(note)
+            syncHud()
+            TradeResult(false, note)
+        }
+    }
+
+    fun buyShopItem(item: InventoryItem) {
+        val shopId = _hudState.value.activeShopId ?: "kadomon_stand"
+        val price = effectiveBuyPrice(shopId, item.priceCopper)
+        if (copperCoins < price) {
+            audio.playSfx("ui_move")
+            showToast("Not enough Copper Coins! Need ${price}c.")
+            return
+        }
+        copperCoins -= price
+        addItem(item.id, 1)
+        audio.playSfx("coin_buy")
+        showTradePopup("-${price}c")
+        showToast("Purchased ${item.name} for ${price}c!")
+        syncHud()
+    }
+
+    fun sellInventoryItem(itemId: String): TradeResult {
+        val shopId = _hudState.value.activeShopId ?: return TradeResult(false, "No shop open.")
+        val idx = inventory.indexOfFirst { it.id == itemId }
+        if (idx < 0) return TradeResult(false, "Item not in satchel.")
+        val item = inventory[idx]
+        if (item.category == ItemCategory.QUEST || item.category == ItemCategory.MEMORY_RELIC) {
+            showToast("Cannot sell quest or memory items!")
+            return TradeResult(false, "Protected item.")
+        }
+        if (isItemEquipped(itemId) && item.quantity <= 1) {
+            showToast("Unequip ${item.name} before selling your only copy!")
+            return TradeResult(false, "Item equipped.")
+        }
+        val payout = computeSellPrice(shopId, item)
+        if (payout <= 0) {
+            showToast("Merchant won't buy ${item.name}.")
+            return TradeResult(false, "Zero value.")
+        }
+        copperCoins += payout
+        if (item.quantity <= 1) inventory.removeAt(idx)
+        else inventory[idx] = item.copy(quantity = item.quantity - 1)
+        audio.playSfx("coin_sell")
+        showTradePopup("+${payout}c")
+        val note = if (shopId == "kadomon_stand" && item.id == "mabeast_fang") {
+            "Kadomon: \"Heh, keep quiet about this fang—here's +${payout}c!\""
+        } else {
+            "Sold ${item.name} for +${payout}c!"
+        }
+        showToast(note)
+        syncHud()
+        return TradeResult(true, note, payout)
+    }
+
+    private fun buildShopStock(shopId: String?): List<ShopStockEntry> {
+        if (shopId == null) return emptyList()
+        val phase = TimePhase.fromHour(gameHour)
+        val raw = NarrativeDatabase.getDynamicShopItems(shopId, memory.loopCount, phase, memory.permanentFlags)
+        val knowsDeals = combatController.skillModifiers.modernKnowledge
+        return raw.map { item ->
+            val eff = effectiveBuyPrice(shopId, item.priceCopper)
+            val goodDeal = knowsDeals && (
+                eff < item.priceCopper ||
+                    (shopId == "rom_fence" && item.id in setOf("iron_pipe", "worn_leather_jacket")) ||
+                    (shopId == "kadomon_stand" && item.id == "appa_charm")
+                )
+            val tag = when {
+                goodDeal -> "GOOD DEAL"
+                shopId == "rom_fence" && item.id == "iron_pipe" -> "FENCED"
+                item.category == ItemCategory.WEAPON || item.category == ItemCategory.ARMOR || item.category == ItemCategory.ACCESSORY -> "GEAR"
+                else -> ""
+            }
+            ShopStockEntry(item = item, effectivePrice = eff, isGoodDeal = goodDeal, tag = tag)
+        }
+    }
+
+    private fun showTradePopup(text: String) {
+        tradePopupTimer = 1.6f
+        _hudState.value = _hudState.value.copy(tradePopup = text)
+    }
+
     fun openMenu(tab: String?) {
-        _hudState.value = _hudState.value.copy(openMenuTab = tab, activeShopId = if (tab == "SHOP") _hudState.value.activeShopId else null)
+        audio.playSfx(if (tab != null) "ui_confirm" else "ui_move")
+        _hudState.value = _hudState.value.copy(
+            openMenuTab = tab,
+            activeShopId = if (tab == "SHOP") _hudState.value.activeShopId else null
+        )
+        syncHud()
+    }
+
+    // ── SAVES, ROTATING BACKUPS, EXPORT & IMPORT (Phase 6) ──────────────────────────
+
+    private fun buildCurrentPayload(): FullSavePayload = FullSavePayload(
+        world = WorldSnapshot(
+            currentMapId = currentMapId,
+            checkpointMapId = checkpointMapId,
+            checkpointX = checkpointX,
+            checkpointY = checkpointY,
+            gameHour = gameHour,
+            weather = weather,
+            copperCoins = copperCoins,
+            worldFlags = worldFlags.toSet(),
+            inventory = inventory.toList(),
+            quests = quests.toList(),
+            relationships = relationships.toMap(),
+            openedChestIds = props.filter { it.opened }.map { it.id }.toSet(),
+            defeatedEnemyIds = enemies.filter { it.defeated }.map { it.id }.toSet(),
+            equipped = player.equipped.entries.associate { it.key.name to it.value }
+        ),
+        memory = memory,
+        playerX = player.x,
+        playerY = player.y,
+        hp = player.hp,
+        mp = player.mp,
+        activeCharacter = player.activeCharacter,
+        playTimeSeconds = playTimeSeconds
+    )
+
+    private fun applyLoadedPayload(p: FullSavePayload, banner: String) {
+        memory = p.memory
+        currentMapId = p.world.currentMapId
+        checkpointMapId = p.world.checkpointMapId
+        checkpointX = p.world.checkpointX
+        checkpointY = p.world.checkpointY
+        gameHour = p.world.gameHour
+        weather = p.world.weather
+        copperCoins = p.world.copperCoins
+        worldFlags = p.world.worldFlags.toMutableSet()
+        inventory = p.world.inventory.toMutableList()
+        quests = p.world.quests.toMutableList()
+        relationships = p.world.relationships.toMutableMap()
+        playTimeSeconds = p.playTimeSeconds
+
+        player.equipped.clear()
+        p.world.equipped.forEach { (slotName, itemId) ->
+            val slot = runCatching { EquipSlot.valueOf(slotName) }.getOrNull() ?: return@forEach
+            if (itemId in EquipmentCatalog.all) {
+                player.equipped[slot] = itemId
+            }
+        }
+        if (EquipSlot.WEAPON !in player.equipped) {
+            player.equipped[EquipSlot.WEAPON] = "fists_placeholder"
+        }
+
+        if (memory.unlockedMechanics.isEmpty() && (memory.loopCount > 1 || worldFlags.isNotEmpty() || currentMapId != MapId.ROYAL_PLAZA)) {
+            memory = memory.copy(unlockedMechanics = setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"))
+        }
+
+        props.clear()
+        props.addAll(WorldMaps.initialProps().map { prop ->
+            if (prop.id in p.world.openedChestIds) prop.copy(opened = true) else prop
+        })
+        npcs.clear()
+        npcs.addAll(WorldMaps.initialNpcs(memory.loopCount, memory.permanentFlags).onEach {
+            it.patrolPauseTimer = Random.nextFloat() * 2.6f + 1.0f
+        })
+        enemies.clear()
+        enemies.addAll(WorldMaps.initialEnemies(memory.loopCount, memory.permanentFlags).map { e ->
+            if (e.id in p.world.defeatedEnemyIds) e.copy(defeated = true, hp = 0) else e
+        })
+
+        player.x = p.playerX
+        player.y = p.playerY
+        applyCharacterStats(p.activeCharacter, restoreFull = false)
+        combatController.resetPlayerCombatState(player)
+        player.hp = p.hp.coerceIn(1, player.maxHp)
+        player.mp = p.mp.coerceIn(0, player.maxMp)
+        seedWeatherParticles()
+        _hudState.value = _hudState.value.copy(
+            screen = ScreenRoute.PLAYING,
+            openMenuTab = null,
+            dialogue = null,
+            activeCutscene = null
+        )
+        syncMusicTheme()
+        syncHud()
+        showToast(banner)
     }
 
     fun saveToSlot(slotId: Int, label: String) {
         viewModelScope.launch {
-            val payload = FullSavePayload(
-                world = WorldSnapshot(
-                    currentMapId = currentMapId,
-                    checkpointMapId = checkpointMapId,
-                    checkpointX = checkpointX,
-                    checkpointY = checkpointY,
-                    gameHour = gameHour,
-                    weather = weather,
-                    copperCoins = copperCoins,
-                    worldFlags = worldFlags.toSet(),
-                    inventory = inventory.toList(),
-                    quests = quests.toList(),
-                    relationships = relationships.toMap(),
-                    openedChestIds = props.filter { it.opened }.map { it.id }.toSet(),
-                    defeatedEnemyIds = enemies.filter { it.defeated }.map { it.id }.toSet()
-                ),
-                memory = memory,
-                playerX = player.x,
-                playerY = player.y,
-                hp = player.hp,
-                mp = player.mp,
-                activeCharacter = player.activeCharacter,
-                playTimeSeconds = playTimeSeconds
-            )
-            repository.saveToSlot(slotId, label, payload)
-            if (slotId != 0) showToast("Saved to $label!")
+            repository.saveToSlot(slotId, label, buildCurrentPayload(), rotateBackup = slotId in 1..3)
+            if (slotId != 0) {
+                audio.playSfx("save_crystal")
+                showToast("Saved to $label! (Previous copy rotated to backups)")
+            }
         }
     }
 
     fun loadFromSlot(slotId: Int) {
         viewModelScope.launch {
             val p = repository.loadFromSlot(slotId) ?: return@launch
-            memory = p.memory
-            currentMapId = p.world.currentMapId
-            checkpointMapId = p.world.checkpointMapId
-            checkpointX = p.world.checkpointX
-            checkpointY = p.world.checkpointY
-            gameHour = p.world.gameHour
-            weather = p.world.weather
-            copperCoins = p.world.copperCoins
-            worldFlags = p.world.worldFlags.toMutableSet()
-            inventory = p.world.inventory.toMutableList()
-            quests = p.world.quests.toMutableList()
-            relationships = p.world.relationships.toMutableMap()
-            playTimeSeconds = p.playTimeSeconds
-
-            if (memory.unlockedMechanics.isEmpty() && (memory.loopCount > 1 || worldFlags.isNotEmpty() || currentMapId != MapId.ROYAL_PLAZA)) {
-                memory = memory.copy(unlockedMechanics = setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"))
-            }
-
-            props.clear()
-            props.addAll(WorldMaps.initialProps().map { prop ->
-                if (prop.id in p.world.openedChestIds) prop.copy(opened = true) else prop
-            })
-            npcs.clear()
-            npcs.addAll(WorldMaps.initialNpcs(memory.loopCount, memory.permanentFlags))
-            enemies.clear()
-            enemies.addAll(WorldMaps.initialEnemies(memory.loopCount, memory.permanentFlags).map { e ->
-                if (e.id in p.world.defeatedEnemyIds) e.copy(defeated = true, hp = 0) else e
-            })
-
-            player.x = p.playerX
-            player.y = p.playerY
-            applyCharacterStats(p.activeCharacter, restoreFull = false)
-            player.hp = p.hp
-            player.mp = p.mp
-            seedWeatherParticles()
-            _hudState.value = _hudState.value.copy(
-                screen = ScreenRoute.PLAYING,
-                openMenuTab = null,
-                dialogue = null,
-                activeCutscene = null
-            )
-            audio.startMusic(currentMapId.ambientTheme)
-            syncHud()
-            showToast("Loaded Loop ${memory.loopCount} — ${currentMapId.displayName}")
+            audio.playSfx("ui_confirm")
+            applyLoadedPayload(p, "Loaded Loop ${p.memory.loopCount} — ${p.world.currentMapId.displayName}")
         }
+    }
+
+    fun restoreBackup(backupId: Long) {
+        viewModelScope.launch {
+            val p = repository.loadBackup(backupId) ?: run {
+                showToast("Backup snapshot could not be read.")
+                return@launch
+            }
+            audio.playSfx("save_crystal")
+            applyLoadedPayload(p, "Restored backup: Loop ${p.memory.loopCount} — ${p.world.currentMapId.displayName}")
+        }
+    }
+
+    fun deleteBackup(backupId: Long) {
+        viewModelScope.launch {
+            repository.deleteBackup(backupId)
+            audio.playSfx("ui_move")
+            showToast("Backup snapshot deleted.")
+        }
+    }
+
+    fun exportCurrentSaveJson(): String = repository.exportPayloadJson(buildCurrentPayload())
+
+    fun importSaveJson(raw: String): ImportValidationResult {
+        val result = SaveRepository.validateAndImportJson(raw)
+        if (result.payload != null) {
+            audio.playSfx("save_crystal")
+            val warnNote = if (result.warnings.isNotEmpty()) " (${result.warnings.size} warning(s))" else ""
+            applyLoadedPayload(result.payload, "Imported save: Loop ${result.payload.memory.loopCount}$warnNote")
+            autoSaveQuick()
+        } else {
+            audio.playSfx("ui_move")
+        }
+        return result
     }
 
     private fun autoSaveQuick() {
@@ -1016,6 +1662,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             npc.x = spot.x
             npc.y = spot.y
             npc.facing = spot.facing
+            npc.isMoving = false
+            npc.patrolPauseTimer = 2.0f
         }
     }
 
@@ -1050,7 +1698,6 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                     p.y += 28f * dt
                 }
                 else -> {
-                    // Ambient drifting fireflies / leaves / dust motes
                     p.x += sin(worldAnimTime * 1.3f + p.y * 0.05f) * 10f * dt
                     p.y -= 10f * dt
                 }
@@ -1111,7 +1758,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
         val nearProp = props.filter { it.mapId == currentMapId && isInteractiveProp(it.type) }
             .minByOrNull { hypot(it.x - player.x, it.y - player.y) }
-        if (nearProp != null && hypot(nearProp.x - player.x, nearProp.y - player.y) <= 56f) {
+        if (nearProp != null && hypot(nearProp.x - player.x, nearProp.y - player.y) <= 58f) {
             return when (nearProp.type) {
                 PropType.CHEST -> if (nearProp.opened) "Opened Chest" else "Open ${nearProp.label}"
                 PropType.DOOR_PORTAL -> nearProp.label
@@ -1125,12 +1772,38 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         return null
     }
 
+    private fun computeEncounterHint(): String? {
+        val nearestHostile = enemies.filter { it.mapId == currentMapId && !it.defeated }
+            .minByOrNull { hypot(it.x - player.x, it.y - player.y) } ?: return null
+        if (hypot(nearestHostile.x - player.x, nearestHostile.y - player.y) > 210f) return null
+        return BestiaryRepository.getEncounterHint(nearestHostile.archetype, memory.bestiaryUnlocked)
+    }
+
     private fun syncHud() {
         val activeMain = quests.firstOrNull { it.isMain && it.status == QuestStatus.ACTIVE }
             ?: quests.firstOrNull { it.status == QuestStatus.ACTIVE }
             ?: quests.firstOrNull()
-        val boss = enemies.firstOrNull { it.mapId == currentMapId && !it.defeated && it.archetype == EnemyArchetype.ELSA_BOSS }
+        val boss = enemies.firstOrNull {
+            it.mapId == currentMapId && !it.defeated &&
+                (it.archetype == EnemyArchetype.ELSA_BOSS || it.archetype == EnemyArchetype.WOLGARM_ALPHA)
+        }
         val unlockedMech = memory.unlockedMechanics
+        val phase = TimePhase.fromHour(gameHour)
+        val activeShop = _hudState.value.activeShopId
+        val magicUnlockedForChar = SkillTreeCatalog.isMagicButtonUnlocked(player.activeCharacter, memory.unlockedSkills)
+        val boundSpellId = memory.boundSpells[player.activeCharacter.name]
+            ?: SkillTreeCatalog.unlockedSpellsFor(player.activeCharacter, memory.unlockedSkills).firstOrNull()?.id
+        val spellLabel = if (magicUnlockedForChar) {
+            boundSpellId?.let { SkillTreeCatalog.allSpells[it]?.shortLabel } ?: "MAGIC"
+        } else {
+            "LOCKED"
+        }
+        val activeNodeLabel = player.activeMoveId?.let { ComboTable.nodes[it]?.displayName } ?: ""
+        val rateMult = activeShop?.let {
+            val eq = EquipmentCatalog.computeStats(player.activeCharacter, player.equipped)
+            val d = (if (eq.hasShopDiscount) -GameBalance.APPA_CHARM_DISCOUNT else 0f) + (haggleDeltaByShop[it] ?: 0f)
+            "${((1f + d) * 100f).roundToInt()}%"
+        } ?: "100%"
 
         _hudState.value = _hudState.value.copy(
             mapId = currentMapId,
@@ -1142,20 +1815,45 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             mp = player.mp,
             maxMp = player.maxMp,
             stamina = player.stamina,
+            maxStamina = player.maxStamina,
+            staminaRatio = (player.stamina / player.maxStamina.coerceAtLeast(1f)).coerceIn(0f, 1f),
+            guardRatio = (player.guardMeter / player.maxGuardMeter.coerceAtLeast(1f)).coerceIn(0f, 1f),
+            staminaLowFlash = player.staminaFlashTimer > 0f,
+            magicLowFlash = magicFlashTimer > 0f,
+            isGrabbed = player.combatActionState == CombatActionState.GRABBED,
+            grabEscapeRatio = (player.grabMashCount.toFloat() / GameBalance.GRAB_MASH_REQUIRED).coerceIn(0f, 1f),
+            riposteActive = player.riposteTimer > 0f,
+            comboCount = player.comboCount,
+            comboDamage = player.comboDamage,
+            comboGrade = ComboGrade.fromHits(player.comboCount),
+            activeMoveLabel = activeNodeLabel,
+            magicLocked = !magicUnlockedForChar,
+            magicSpellLabel = spellLabel,
             specialCooldownRatio = (player.specialCooldown / 2.6f).coerceIn(0f, 1f),
             copperCoins = copperCoins,
             loopCount = memory.loopCount,
             totalDeaths = memory.totalDeaths,
+            currentArc = currentArc(),
             gameHour = gameHour,
-            timePhase = TimePhase.fromHour(gameHour),
+            timePhase = phase,
             weather = weather,
             interactionPrompt = computeInteractionPrompt(),
+            encounterHint = computeEncounterHint(),
             activeQuestTitle = activeMain?.title ?: "Explore Lugunica",
             activeQuestObjective = activeMain?.objectiveText ?: "Speak to citizens or travel east.",
             bossName = boss?.name,
             bossHp = boss?.hp ?: 0,
             bossMaxHp = boss?.maxHp ?: 0,
+            bossPhase = boss?.phase ?: 1,
             bossCoatActive = (boss?.magicShieldCharges ?: 0) > 0,
+            bossWinded = (boss?.windedTimer ?: 0f) > 0f,
+            shopStock = buildShopStock(activeShop),
+            shopCanSell = activeShop != null,
+            shopRateLabel = rateMult,
+            shopHaggleAvailable = activeShop != null && canHaggleAtShop(activeShop),
+            shopHaggleNote = activeShop?.let { haggleNoteByShop[it] },
+            shopApothecaryDrained = activeShop != null && NarrativeDatabase.isApothecaryDrainedByFelt(activeShop, memory.loopCount, phase),
+            equipped = player.equipped.toMap(),
             quests = quests.toList(),
             inventory = inventory.toList(),
             relationships = relationships.values.toList(),
@@ -1176,5 +1874,6 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         audio.release()
+        musicManager.release()
     }
 }

@@ -48,6 +48,9 @@ enum class PlayableCharacterId(
 
     fun effectiveDisplayName(emiliaRevealed: Boolean): String =
         if (this == EMILIA && !emiliaRevealed) "Satella" else displayName
+
+    /** Returns true for magic-focused allies whose equipped weapon bonus converts into spell power/MP. */
+    fun isMageRole(): Boolean = this != SUBARU
 }
 
 enum class NpcId(val displayName: String, val role: String) {
@@ -115,7 +118,7 @@ enum class TimePhase(val label: String, val startHour: Float) {
 }
 
 enum class AnimState {
-    IDLE, WALK, RUN, ATTACK, DODGE, INTERACT, HURT, DEAD
+    IDLE, WALK, RUN, ATTACK, KICK, GUARD, PUSH, DODGE, INTERACT, HURT, DEAD
 }
 
 enum class CombatActionState {
@@ -123,10 +126,67 @@ enum class CombatActionState {
     ATTACK_WINDUP,
     ATTACK_STRIKE,
     ATTACK_RECOVERY,
+    KICK_WINDUP,
+    KICK_STRIKE,
+    KICK_RECOVERY,
+    PARRY_WINDOW,
+    GUARD_HOLD,
+    GUARD_BREAK,
+    PUSH_SHOVE,
+    GRABBED,
     DODGE_DASH,
     BLOCK_STANCE,
     HURT_RECOIL,
     DEAD
+}
+
+/** Discrete player inputs produced by the Circular Action Ring or keyboard bindings. */
+enum class PlayerCombatInput {
+    PUNCH_TAP,
+    PUNCH_CHARGED,
+    KICK,
+    GUARD_TAP,
+    GUARD_HOLD_RELEASE,
+    PUSH,
+    MAGIC
+}
+
+/** Style grade shown on the top-right Combo Counter HUD. */
+enum class ComboGrade(val label: String, val colorHex: Long) {
+    D("D", 0xFFB0BEC5),
+    C("C", 0xFF7BE3FF),
+    B("B", 0xFF5CE6A0),
+    A("A", 0xFFFFB74D),
+    S("S", 0xFFFF5277);
+
+    companion object {
+        fun fromHits(hits: Int): ComboGrade = when {
+            hits >= 12 -> S
+            hits >= 8 -> A
+            hits >= 5 -> B
+            hits >= 3 -> C
+            else -> D
+        }
+    }
+}
+
+/** Special hit/state properties attached to data-driven ComboNodes. */
+enum class MoveEffect {
+    LAUNCHER,
+    KNOCKDOWN,
+    GUARD_BREAK,
+    STAGGER,
+    WALL_SPLAT,
+    UNBLOCKABLE,
+    ARMOR,
+    RIPOSTE_ENABLED
+}
+
+/** Supported cancel routes out of a ComboNode. */
+enum class CancelType {
+    DODGE_CANCEL,
+    GUARD_CANCEL,
+    COMBO_CANCEL
 }
 
 enum class PropAngle {
@@ -140,14 +200,52 @@ enum class QuestStatus {
 }
 
 enum class ItemCategory {
-    CONSUMABLE, QUEST, WEAPON, MEMORY_RELIC
+    CONSUMABLE, QUEST, WEAPON, ARMOR, ACCESSORY, TRADE, MEMORY_RELIC
 }
 
 enum class EnemyArchetype {
     ALLEY_THUG,
     SLUM_BRUTE,
     WOLGARM_PUP,
+    WOLGARM_ALPHA,
     ELSA_BOSS
+}
+
+/** High-level AI state selected by per-archetype brains. */
+enum class EnemyIntent {
+    IDLE,
+    CIRCLE_FLANK,
+    APPROACH,
+    PURSUIT_SPRINT,
+    GAP_CLOSER_LUNGE,
+    WINDUP_ATTACK,
+    ACTIVE_STRIKE,
+    GUARD_STANCE,
+    PARRY_STANCE,
+    BACKDASH,
+    RETREAT_FEINT,
+    STAGGERED,
+    AIRBORNE,
+    WINDED
+}
+
+/** Fairness classification governing enemy telegraph flash color & minimum windup. */
+enum class AttackClass {
+    NORMAL,
+    GUARD_BREAK,
+    UNBLOCKABLE,
+    GRAB
+}
+
+/** Visual urgency cue rendered on WorldCanvasView before an enemy hit connects. */
+enum class TelegraphLevel {
+    NONE,
+    WHITE_YELLOW,
+    AMBER_BREAK,
+    RED_UNBLOCKABLE,
+    RED_GRAB_BANG,
+    BLUE_PARRY,
+    GOLD_WINDED
 }
 
 enum class PropType {

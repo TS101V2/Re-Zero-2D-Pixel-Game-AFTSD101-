@@ -26,15 +26,20 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,9 +62,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.data.ImportValidationResult
 import com.example.game.data.NarrativeDatabase
+import com.example.game.data.SaveBackupEntity
 import com.example.game.data.SaveSlotEntity
 import com.example.game.graphics.PixelArtSprites
+import com.example.game.model.EquipSlot
 import com.example.game.model.GameSettings
 import com.example.game.model.HudUiState
 import com.example.game.model.InventoryItem
@@ -80,32 +88,46 @@ import java.util.Locale
 fun RpgMenuModal(
     hud: HudUiState,
     saveSlots: List<SaveSlotEntity>,
+    saveBackups: List<SaveBackupEntity>,
     settings: GameSettings,
+    computeSellPrice: (String, InventoryItem) -> Int,
+    isItemEquipped: (String) -> Boolean,
     onSelectTab: (String?) -> Unit,
     onUseItem: (String) -> Unit,
+    onEquipItem: (String) -> Unit,
+    onUnequipSlot: (EquipSlot) -> Unit,
+    onUnlockSkill: (String) -> Unit,
+    onBindSpell: (PlayableCharacterId, String) -> Unit,
     onBuyItem: (InventoryItem) -> Unit,
+    onSellItem: (String) -> Unit,
+    onAttemptHaggle: (String) -> Unit,
     onSwitchCharacter: (PlayableCharacterId) -> Unit,
     onFastTravel: (MapId, Float, Float) -> Unit,
     onSaveSlot: (Int, String) -> Unit,
     onLoadSlot: (Int) -> Unit,
+    onRestoreBackup: (Long) -> Unit,
+    onDeleteBackup: (Long) -> Unit,
+    onExportJson: () -> String,
+    onImportJson: (String) -> ImportValidationResult,
     onUpdateSettings: (GameSettings) -> Unit,
     onExitToTitle: () -> Unit
 ) {
     val activeTab = hud.openMenuTab ?: return
+    val activeSp = hud.persistentMemory.skillPoints[hud.activeCharacter.name] ?: 0
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xA6030714))
             .safeDrawingPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         RetroPixelBox(
             modifier = Modifier
-                .widthIn(max = 940.dp)
-                .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.92f),
+                .widthIn(max = 980.dp)
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.93f),
             contentPadding = PaddingValues(12.dp)
         ) {
             Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -113,30 +135,35 @@ fun RpgMenuModal(
                 if (activeTab != "SHOP") {
                     RetroPixelBox(
                         modifier = Modifier
-                            .width(166.dp)
+                            .width(164.dp)
                             .fillMaxHeight(),
                         borderColor = RetroPixelGold,
-                        contentPadding = PaddingValues(8.dp)
+                        contentPadding = PaddingValues(6.dp)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = "COMMAND",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = RetroPixelGold,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
                             )
                             MenuRailTab("INVENTORY", "ITEM", Icons.Default.Backpack, activeTab, onSelectTab)
+                            MenuRailTab("EQUIP", "EQUIP", Icons.Default.Shield, activeTab, onSelectTab)
+                            MenuRailTab("SKILLS", if (activeSp > 0) "SKILL($activeSp)" else "SKILLS", Icons.Default.AutoAwesome, activeTab, onSelectTab)
                             MenuRailTab("QUESTS", "QUEST", Icons.Default.Book, activeTab, onSelectTab)
+                            MenuRailTab("BESTIARY", "FOES", Icons.Default.MenuBook, activeTab, onSelectTab)
                             MenuRailTab("RELATIONS", "PARTY", Icons.Default.Group, activeTab, onSelectTab)
                             MenuRailTab("MAP", "MAP", Icons.Default.Map, activeTab, onSelectTab)
                             MenuRailTab("SAVES", "SAVE", Icons.Default.Save, activeTab, onSelectTab)
                             MenuRailTab("PAUSE", "CONFIG", Icons.Default.Settings, activeTab, onSelectTab)
-                            Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "LOOP ${hud.loopCount}\n${hud.copperCoins} COPPER",
+                                text = "ARC ${hud.currentArc} • LOOP ${hud.loopCount}\n${hud.copperCoins} COPPER",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EmiliaIce,
                                 modifier = Modifier.padding(4.dp)
@@ -159,11 +186,14 @@ fun RpgMenuModal(
                         Text(
                             text = when (activeTab) {
                                 "INVENTORY" -> "SATCHEL INVENTORY"
+                                "EQUIP" -> "WEAPONS & EQUIPMENT"
+                                "SKILLS" -> "SKILL TREE & SPELLS"
                                 "QUESTS" -> "QUEST LOG & LOOPS"
+                                "BESTIARY" -> "RETURN BY DEATH BESTIARY"
                                 "RELATIONS" -> "PARTY & BONDS"
                                 "MAP" -> "KINGDOM OF LUGUNICA"
-                                "SHOP" -> "CAPITAL MERCHANT"
-                                "SAVES" -> "MEMORY SAVE SLOTS"
+                                "SHOP" -> NarrativeDatabase.shopDisplayName(hud.activeShopId ?: "kadomon_stand")
+                                "SAVES" -> "SAVES & BACKUPS"
                                 else -> "SYSTEM CONFIG"
                             },
                             style = MaterialTheme.typography.headlineMedium,
@@ -182,16 +212,19 @@ fun RpgMenuModal(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when (activeTab) {
                             "INVENTORY" -> InventoryTab(hud, onUseItem)
+                            "EQUIP" -> EquipTab(hud, onEquipItem, onUnequipSlot)
+                            "SKILLS" -> SkillsTab(hud, onUnlockSkill, onBindSpell)
                             "QUESTS" -> QuestsAndLoopsTab(hud)
+                            "BESTIARY" -> BestiaryTab(hud)
                             "RELATIONS" -> PartyAndRelationsTab(hud, onSwitchCharacter)
                             "MAP" -> WorldMapTab(hud, onFastTravel, onClose = { onSelectTab(null) })
-                            "SHOP" -> ShopTab(hud, onBuyItem)
-                            "SAVES" -> SavesTab(saveSlots, onSaveSlot, onLoadSlot)
+                            "SHOP" -> EnhancedShopTab(hud, computeSellPrice, isItemEquipped, onBuyItem, onSellItem, onAttemptHaggle)
+                            "SAVES" -> EnhancedSavesTab(saveSlots, saveBackups, onSaveSlot, onLoadSlot, onRestoreBackup, onDeleteBackup, onExportJson, onImportJson)
                             "PAUSE" -> PauseSettingsTab(settings, onUpdateSettings, onSelectTab, onExitToTitle)
                         }
                     }
@@ -343,6 +376,16 @@ private fun InventoryTab(hud: HudUiState, onUseItem: (String) -> Unit) {
                     if (selectedItem.category == ItemCategory.CONSUMABLE) {
                         RetroPixelButton(
                             text = "▶ USE ITEM",
+                            onClick = { onUseItem(selectedItem.id) },
+                            accent = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (selectedItem.category == ItemCategory.WEAPON ||
+                        selectedItem.category == ItemCategory.ARMOR ||
+                        selectedItem.category == ItemCategory.ACCESSORY
+                    ) {
+                        RetroPixelButton(
+                            text = "▶ EQUIP GEAR",
                             onClick = { onUseItem(selectedItem.id) },
                             accent = true,
                             modifier = Modifier.fillMaxWidth()
@@ -686,7 +729,10 @@ private fun PauseSettingsTab(
 ) {
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         RetroPixelBox(modifier = Modifier.weight(1.3f), contentPadding = PaddingValues(14.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("MUSIC", style = MaterialTheme.typography.labelLarge, color = Color.White)
                     Switch(checked = settings.musicEnabled, onCheckedChange = { onUpdateSettings(settings.copy(musicEnabled = it)) })
@@ -702,6 +748,16 @@ private fun PauseSettingsTab(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("AUTO-TARGET", style = MaterialTheme.typography.labelLarge, color = Color.White)
                     Switch(checked = settings.autoTargetAssist, onCheckedChange = { onUpdateSettings(settings.copy(autoTargetAssist = it)) })
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("HAPTICS", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Switch(checked = settings.hapticsEnabled, onCheckedChange = { onUpdateSettings(settings.copy(hapticsEnabled = it)) })
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("LEFT-HANDED RING", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Switch(checked = settings.leftHandedMode, onCheckedChange = { onUpdateSettings(settings.copy(leftHandedMode = it)) })
                 }
             }
         }

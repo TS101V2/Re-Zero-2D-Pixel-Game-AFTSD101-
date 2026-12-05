@@ -108,6 +108,23 @@ data class PlayerRuntime(
     var mp: Int = 40,
     var maxMp: Int = 40,
     var stamina: Float = 100f,
+    var maxStamina: Float = 100f,
+    var guardMeter: Float = 100f,
+    var maxGuardMeter: Float = 100f,
+    var isGuardHeld: Boolean = false,
+    var continuousGuardSec: Float = 0f,
+    var parryWindowTimer: Float = 0f,
+    var parryWindowUntilMs: Long = 0L,
+    var riposteTimer: Float = 0f,
+    var grabEscapeTimer: Float = 0f,
+    var grabMashCount: Int = 0,
+    var grabElapsedSec: Float = 0f,
+    var grabbedByEnemyId: String? = null,
+    var bleedTimer: Float = 0f,
+    var bleedTickAccum: Float = 0f,
+    var blindTimer: Float = 0f,
+    var staminaFlashTimer: Float = 0f,
+    var magicFlashTimer: Float = 0f,
     var attackCooldown: Float = 0f,
     var attackAnimTimer: Float = 0f,
     var specialCooldown: Float = 0f,
@@ -118,13 +135,22 @@ data class PlayerRuntime(
     var hurtTimer: Float = 0f,
     var deadTimer: Float = 0f,
     var equippedWeaponBonus: Int = 0,
+    var equipped: MutableMap<EquipSlot, String> = mutableMapOf(EquipSlot.WEAPON to "fists_placeholder"),
     var combatActionState: CombatActionState = CombatActionState.LOCOMOTION,
     var combatStateTimer: Float = 0f,
     var combatStateDuration: Float = 0f,
+    var activeMoveId: String? = null,
+    var lastAttackId: String = "",
+    var queuedInput: PlayerCombatInput? = null,
     var comboStep: Int = 0,
     var comboWindowTimer: Float = 0f,
     var comboQueued: Boolean = false,
+    var comboCount: Int = 0,
+    var comboDamage: Int = 0,
+    var comboTimerSec: Float = 0f,
+    var comboTimerUntilMs: Long = 0L,
     var activeHitFired: Boolean = false,
+    var activeHitCancelled: Boolean = false,
     var pendingAttackIsSpecial: Boolean = false,
     var knockbackX: Float = 0f,
     var knockbackY: Float = 0f
@@ -150,6 +176,7 @@ data class NpcRuntime(
     var isMoving: Boolean = false,
     var patrolRadius: Float = 32f,
     var patrolPhase: Float = 0f,
+    var patrolPauseTimer: Float = 0f,
     val schedules: List<NpcScheduleSpot> = emptyList()
 )
 
@@ -168,18 +195,51 @@ data class EnemyRuntime(
     var speed: Float,
     var facing: Direction8 = Direction8.S,
     var animTime: Float = 0f,
+    var isMoving: Boolean = false,
+    var isSprinting: Boolean = false,
     var isHostile: Boolean = true,
     var defeated: Boolean = false,
     var aggroRange: Float = 210f,
     var attackRange: Float = 38f,
     var stateTimer: Float = 0f,
     var attackWindup: Float = 0f,
+    var attackWindupMax: Float = 0.45f,
     var attackCooldown: Float = 0f,
     var hurtTimer: Float = 0f,
+    var staggerTimer: Float = 0f,
+    var airborneZ: Float = 0f,
+    var airborneVz: Float = 0f,
     var knockbackX: Float = 0f,
     var knockbackY: Float = 0f,
     var phase: Int = 1,
-    var magicShieldCharges: Int = 0
+    var magicShieldCharges: Int = 0,
+    // Phase 2 Adaptive AI runtime state
+    var aiSeed: Int = 1,
+    var intent: EnemyIntent = EnemyIntent.IDLE,
+    var currentMoveId: String = "",
+    var currentAttackClass: AttackClass = AttackClass.NORMAL,
+    var currentAttackParryable: Boolean = true,
+    var telegraphLevel: TelegraphLevel = TelegraphLevel.NONE,
+    var pounceTargetX: Float = 0f,
+    var pounceTargetY: Float = 0f,
+    var hasPounceShadow: Boolean = false,
+    var timeSinceDamaged: Float = 0f,
+    var fleeChaseTimer: Float = 0f,
+    var dodgeReadCooldown: Float = 0f,
+    var dodgeReadUsedThisSwing: Boolean = false,
+    var gapCloserCooldown: Float = 0f,
+    var usedBottleSmash: Boolean = false,
+    var howlBuffTimer: Float = 0f,
+    var windedTimer: Float = 0f,
+    var woundCount: Int = 0,
+    var chainRemaining: Int = 0,
+    var chainPendingMove: String = "",
+    var feintDelayed: Boolean = false,
+    var tauntText: String? = null,
+    var tauntTimer: Float = 0f,
+    var tintHex: Long = 0L,
+    var lastMoveName: String = "Strike",
+    var moveUsageMemory: MutableMap<String, Int> = mutableMapOf()
 )
 
 data class WorldProp(
@@ -202,7 +262,7 @@ data class WorldProp(
 
 data class CombatEffect(
     val id: Long,
-    val kind: String, // "slash", "ice", "water", "wind", "yin", "spark", "text", "ring", "blood"
+    val kind: String, // "slash", "ice", "water", "wind", "yin", "spark", "dust", "text", "ring", "kukri", "shockwave"
     var x: Float,
     var y: Float,
     val vx: Float = 0f,
@@ -212,6 +272,12 @@ data class CombatEffect(
     val damage: Int = 0,
     val fromPlayer: Boolean = true,
     val isMagic: Boolean = false,
+    val isCrit: Boolean = false,
+    val moveId: String = "",
+    val moveEffects: Set<MoveEffect> = emptySet(),
+    val attackClass: AttackClass = AttackClass.NORMAL,
+    val parryable: Boolean = true,
+    val sourceLabel: String = "",
     val colorHex: Long = 0xFFFFFFFF,
     val label: String = "",
     var life: Float = 0.35f,
@@ -229,6 +295,23 @@ data class WeatherParticle(
     var life: Float
 )
 
+/** Shop item entry reflecting dynamic time/loop stock & haggle/deal indicators (Phase 5). */
+@Immutable
+data class ShopStockEntry(
+    val item: InventoryItem,
+    val effectivePrice: Int,
+    val isGoodDeal: Boolean = false,
+    val tag: String = ""
+)
+
+/** Result of a buy/sell/haggle action for HUD feedback popups. */
+@Immutable
+data class TradeResult(
+    val success: Boolean,
+    val message: String,
+    val coinDelta: Int = 0
+)
+
 @Immutable
 data class PersistentMemory(
     val loopCount: Int = 1,
@@ -239,10 +322,22 @@ data class PersistentMemory(
     val permanentFlags: Set<String> = emptySet(),
     val unlockedCharacters: Set<PlayableCharacterId> = setOf(PlayableCharacterId.SUBARU),
     val pastLoopDeathCauses: List<String> = emptyList(),
-    val unlockedMechanics: Set<String> = emptySet()
+    val unlockedMechanics: Set<String> = emptySet(),
+    // Phase 2 & 4 persistent Return-by-Death knowledge progression
+    val bestiaryUnlocked: Set<String> = emptySet(),
+    val skillPoints: Map<String, Int> = emptyMap(), // PlayableCharacterId.name -> SP
+    val unlockedSkills: Set<String> = emptySet(),
+    val boundSpells: Map<String, String> = emptyMap(), // PlayableCharacterId.name -> spellId
+    val totalKillsByChar: Map<String, Int> = emptyMap(),
+    val pendingSkillPoints: Int = 0,
+    val deathSpClaimedArchetypes: Set<String> = emptySet(), // reset each loop
+    val elsaKukriDropped: Boolean = false
 )
 
 enum class CutsceneVisualKind {
+    KONBINI_SHOP,
+    KONBINI_FORESHADOW,
+    KONBINI_WARP,
     TRUCK_PANIC,
     TRUCK_IMPACT,
     COMIC_AFTER_HIT,
@@ -298,7 +393,8 @@ data class WorldSnapshot(
     val quests: List<QuestState> = emptyList(),
     val relationships: Map<NpcId, RelationshipState> = emptyMap(),
     val openedChestIds: Set<String> = emptySet(),
-    val defeatedEnemyIds: Set<String> = emptySet()
+    val defeatedEnemyIds: Set<String> = emptySet(),
+    val equipped: Map<String, String> = emptyMap() // EquipSlot.name -> itemId
 )
 
 @Immutable
@@ -308,7 +404,9 @@ data class GameSettings(
     val musicVolume: Float = 0.65f,
     val sfxVolume: Float = 0.8f,
     val autoTargetAssist: Boolean = true,
-    val showMiniHints: Boolean = true
+    val showMiniHints: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val leftHandedMode: Boolean = false
 )
 
 @Immutable
@@ -323,26 +421,53 @@ data class HudUiState(
     val mp: Int = 40,
     val maxMp: Int = 40,
     val stamina: Float = 100f,
+    val maxStamina: Float = 100f,
+    val staminaRatio: Float = 1f,
+    val guardRatio: Float = 1f,
+    val staminaLowFlash: Boolean = false,
+    val magicLowFlash: Boolean = false,
+    val isGrabbed: Boolean = false,
+    val grabEscapeRatio: Float = 0f,
+    val riposteActive: Boolean = false,
+    val comboCount: Int = 0,
+    val comboDamage: Int = 0,
+    val comboGrade: ComboGrade = ComboGrade.D,
+    val activeMoveLabel: String = "",
+    val magicLocked: Boolean = true,
+    val magicSpellLabel: String = "LOCKED",
     val specialCooldownRatio: Float = 0f,
     val copperCoins: Int = 0,
     val loopCount: Int = 1,
     val totalDeaths: Int = 0,
+    val currentArc: Int = 1,
     val gameHour: Float = 9.5f,
     val timePhase: TimePhase = TimePhase.MORNING,
     val weather: WeatherType = WeatherType.CLEAR,
     val interactionPrompt: String? = null,
+    val encounterHint: String? = null,
     val activeQuestTitle: String = "",
     val activeQuestObjective: String = "",
     val bossName: String? = null,
     val bossHp: Int = 0,
     val bossMaxHp: Int = 0,
+    val bossPhase: Int = 1,
     val bossCoatActive: Boolean = false,
+    val bossWinded: Boolean = false,
     val toastMessage: String? = null,
+    val tradePopup: String? = null,
     val deathCause: String = "",
+    val lastRbdLabel: String = "",
     val dialogue: ActiveDialogueState? = null,
     val activeCutscene: CutsceneSequence? = null,
-    val openMenuTab: String? = null, // null, "INVENTORY", "QUESTS", "RELATIONS", "MAP", "SHOP", "PAUSE", "SAVES"
+    val openMenuTab: String? = null, // INVENTORY, EQUIP, SKILLS, QUESTS, BESTIARY, RELATIONS, MAP, SHOP, SAVES, PAUSE
     val activeShopId: String? = null,
+    val shopStock: List<ShopStockEntry> = emptyList(),
+    val shopCanSell: Boolean = false,
+    val shopRateLabel: String = "100%",
+    val shopHaggleAvailable: Boolean = false,
+    val shopHaggleNote: String? = null,
+    val shopApothecaryDrained: Boolean = false,
+    val equipped: Map<EquipSlot, String> = mapOf(EquipSlot.WEAPON to "fists_placeholder"),
     val quests: List<QuestState> = emptyList(),
     val inventory: List<InventoryItem> = emptyList(),
     val relationships: List<RelationshipState> = emptyList(),

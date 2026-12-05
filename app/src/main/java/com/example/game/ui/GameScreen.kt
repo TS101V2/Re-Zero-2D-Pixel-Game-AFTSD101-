@@ -9,9 +9,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,14 +26,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.SportsKabaddi
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +50,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -61,12 +61,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.game.data.SaveBackupEntity
+import com.example.game.data.SaveSlotEntity
+import com.example.game.engine.GameBalance
 import com.example.game.engine.GameEngine
+import com.example.game.model.GameSettings
+import com.example.game.model.HudUiState
 import com.example.game.model.PlayableCharacterId
+import com.example.game.model.PlayerCombatInput
 import com.example.game.model.ScreenRoute
 import com.example.ui.theme.CrimsonBlood
 import com.example.ui.theme.EmiliaIce
@@ -79,6 +87,7 @@ import kotlin.math.hypot
 fun ReZeroAppRoot(engine: GameEngine) {
     val hud by engine.hudState.collectAsStateWithLifecycle()
     val saveSlots by engine.saveSlots.collectAsStateWithLifecycle()
+    val saveBackups by engine.saveBackups.collectAsStateWithLifecycle()
     val settings by engine.settings.collectAsStateWithLifecycle()
 
     when (hud.screen) {
@@ -99,6 +108,7 @@ fun ReZeroAppRoot(engine: GameEngine) {
             engine = engine,
             hud = hud,
             saveSlots = saveSlots,
+            saveBackups = saveBackups,
             settings = settings
         )
     }
@@ -107,13 +117,15 @@ fun ReZeroAppRoot(engine: GameEngine) {
 @Composable
 private fun GamePlayScreen(
     engine: GameEngine,
-    hud: com.example.game.model.HudUiState,
-    saveSlots: List<com.example.game.data.SaveSlotEntity>,
-    settings: com.example.game.model.GameSettings
+    hud: HudUiState,
+    saveSlots: List<SaveSlotEntity>,
+    saveBackups: List<SaveBackupEntity>,
+    settings: GameSettings
 ) {
     val focusRequester = remember { FocusRequester() }
     val pressedKeys = remember { mutableSetOf<Key>() }
     var sprintToggled by remember { mutableStateOf(false) }
+    var guardKeyDownMs by remember { mutableLongStateOf(0L) }
 
     fun recomputeKeyAxes() {
         var kx = 0f
@@ -139,6 +151,9 @@ private fun GamePlayScreen(
             else -> engine.openMenu("PAUSE")
         }
     }
+
+    val activeSp = hud.persistentMemory.skillPoints[hud.activeCharacter.name] ?: 0
+    val leftHanded = settings.leftHandedMode
 
     Box(
         modifier = Modifier
@@ -170,15 +185,45 @@ private fun GamePlayScreen(
                     Key.Spacebar, Key.Enter -> {
                         if (isDown) {
                             if (hud.dialogue != null) engine.advanceDialogue()
-                            else if (hud.combatUnlocked) engine.triggerPlayerAttack()
+                            else if (hud.combatUnlocked) engine.handleCombatInput(PlayerCombatInput.PUNCH_TAP)
                         }
                         true
                     }
-                    Key.Q, Key.F -> { if (isDown && hud.magicUnlocked) engine.triggerPlayerSpecial(); true }
+                    Key.K -> {
+                        if (isDown && hud.combatUnlocked) engine.handleCombatInput(PlayerCombatInput.KICK)
+                        true
+                    }
+                    Key.V -> {
+                        if (isDown && hud.combatUnlocked) engine.handleCombatInput(PlayerCombatInput.PUSH)
+                        true
+                    }
+                    Key.G -> {
+                        if (isDown && hud.combatUnlocked) {
+                            if (guardKeyDownMs == 0L) {
+                                guardKeyDownMs = System.currentTimeMillis()
+                                engine.setBlocking(true)
+                            }
+                        } else if (isUp && guardKeyDownMs > 0L) {
+                            val held = System.currentTimeMillis() - guardKeyDownMs
+                            guardKeyDownMs = 0L
+                            engine.setBlocking(false)
+                            if (held < GameBalance.GUARD_PARRY_TAP_MS) {
+                                engine.handleCombatInput(PlayerCombatInput.GUARD_TAP)
+                            } else {
+                                engine.handleCombatInput(PlayerCombatInput.GUARD_HOLD_RELEASE)
+                            }
+                        }
+                        true
+                    }
+                    Key.Q, Key.F -> {
+                        if (isDown && hud.combatUnlocked) engine.triggerPlayerSpecial()
+                        true
+                    }
                     Key.C -> { if (isDown && hud.dodgeUnlocked) engine.triggerDodge(); true }
                     Key.I -> { if (isDown && hud.menuUnlocked) engine.openMenu(if (hud.openMenuTab == "INVENTORY") null else "INVENTORY"); true }
                     Key.J -> { if (isDown && hud.menuUnlocked) engine.openMenu(if (hud.openMenuTab == "QUESTS") null else "QUESTS"); true }
                     Key.M -> { if (isDown && hud.menuUnlocked) engine.openMenu(if (hud.openMenuTab == "MAP") null else "MAP"); true }
+                    Key.T -> { if (isDown && hud.menuUnlocked) engine.openMenu(if (hud.openMenuTab == "SKILLS") null else "SKILLS"); true }
                     Key.Escape -> { if (isDown) engine.openMenu(if (hud.openMenuTab == null) "PAUSE" else null); true }
                     Key.One -> { if (isDown && hud.partySwitchUnlocked) engine.switchPlayableCharacter(PlayableCharacterId.SUBARU); true }
                     Key.Two -> { if (isDown && hud.partySwitchUnlocked) engine.switchPlayableCharacter(PlayableCharacterId.EMILIA); true }
@@ -206,7 +251,7 @@ private fun GamePlayScreen(
             ) {
                 // Top-Left: Retro Dark-Blue Fighter Card with Pixel-Bordered Portrait Box
                 RetroPixelBox(
-                    modifier = Modifier.width(232.dp),
+                    modifier = Modifier.width(236.dp),
                     contentPadding = PaddingValues(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -264,18 +309,22 @@ private fun GamePlayScreen(
                                         fillColor = CrimsonBlood,
                                         height = 7.dp
                                     )
-                                    AnimatedVisibility(visible = hud.magicUnlocked) {
+                                    AnimatedVisibility(visible = !hud.magicLocked || hud.magicUnlocked) {
                                         Column {
                                             Spacer(modifier = Modifier.height(3.dp))
                                             RetroPixelBar(
                                                 progress = hud.mp.toFloat() / hud.maxMp.coerceAtLeast(1),
                                                 fillColor = EmiliaIce,
-                                                height = 6.dp
+                                                height = 5.dp
                                             )
                                         }
                                     }
                                     Text(
-                                        text = if (hud.magicUnlocked) "HP ${hud.hp}/${hud.maxHp} MP ${hud.mp}" else "HP ${hud.hp}/${hud.maxHp}",
+                                        text = if (!hud.magicLocked || hud.magicUnlocked) {
+                                            "HP ${hud.hp}/${hud.maxHp} MP ${hud.mp}"
+                                        } else {
+                                            "HP ${hud.hp}/${hud.maxHp} ST ${hud.stamina.toInt()}"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                         modifier = Modifier.padding(top = 3.dp)
@@ -286,7 +335,7 @@ private fun GamePlayScreen(
                     }
                 }
 
-                // Top-Center: Retro Region & Objective Banners
+                // Top-Center: Retro Region, Objective, Boss Bar & Encounter Bestiary Hint
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -320,39 +369,117 @@ private fun GamePlayScreen(
 
                     if (hud.bossName != null && hud.bossMaxHp > 0) {
                         RetroPixelBox(
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
-                            borderColor = CrimsonBlood,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 420.dp)
+                                .testTag("boss_health_bar"),
+                            borderColor = if (hud.bossWinded) RetroPixelGold else CrimsonBlood,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(hud.bossName.uppercase(), style = MaterialTheme.typography.labelSmall, color = CrimsonBlood)
-                                    if (hud.bossCoatActive) {
-                                        Text("WARD", style = MaterialTheme.typography.labelSmall, color = SatellaViolet)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${hud.bossName.uppercase()}  [P${hud.bossPhase}]",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CrimsonBlood
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (hud.bossWinded) {
+                                            Text(
+                                                text = "WINDED!",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = RetroPixelGold
+                                            )
+                                        }
+                                        if (hud.bossCoatActive) {
+                                            Text("WARD", style = MaterialTheme.typography.labelSmall, color = SatellaViolet)
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(3.dp))
                                 RetroPixelBar(
                                     progress = hud.bossHp.toFloat() / hud.bossMaxHp,
-                                    fillColor = SatellaViolet,
+                                    fillColor = when (hud.bossPhase) {
+                                        3 -> CrimsonBlood
+                                        2 -> Color(0xFFD946EF)
+                                        else -> SatellaViolet
+                                    },
                                     height = 8.dp
                                 )
                             }
                         }
                     }
-                }
 
-                // Top-Right: Retro Dark-Blue Menu Action Squares (progressive unlock)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AnimatedVisibility(visible = hud.menuUnlocked) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            HudIconButton(Icons.Default.Backpack, "Inventory", "hud_bag_button") { engine.openMenu("INVENTORY") }
-                            HudIconButton(Icons.Default.Book, "Quests", "hud_quests_button") { engine.openMenu("QUESTS") }
-                            HudIconButton(Icons.Default.Map, "World Map", "hud_map_button") { engine.openMenu("MAP") }
+                    AnimatedVisibility(visible = hud.encounterHint != null && settings.showMiniHints) {
+                        RetroPixelBox(
+                            modifier = Modifier
+                                .widthIn(max = 420.dp)
+                                .testTag("encounter_hint_chip"),
+                            borderColor = EmiliaIce,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "✦ ${hud.encounterHint.orEmpty()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmiliaIce,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    HudIconButton(Icons.Default.Pause, "Pause Menu", "hud_pause_button") { engine.openMenu("PAUSE") }
                 }
+
+                // Top-Right: Menu Action Squares + Floating Combo Counter HUD
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AnimatedVisibility(visible = hud.menuUnlocked) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                HudIconButton(Icons.Default.Backpack, "Inventory", "hud_bag_button") { engine.openMenu("INVENTORY") }
+                                HudIconButton(
+                                    icon = Icons.Default.AutoAwesome,
+                                    description = "Skills",
+                                    tag = "hud_skills_button",
+                                    badgeText = if (activeSp > 0) "$activeSp" else null
+                                ) { engine.openMenu("SKILLS") }
+                                HudIconButton(Icons.Default.Book, "Quests", "hud_quests_button") { engine.openMenu("QUESTS") }
+                                HudIconButton(Icons.Default.Map, "World Map", "hud_map_button") { engine.openMenu("MAP") }
+                            }
+                        }
+                        HudIconButton(Icons.Default.Pause, "Pause Menu", "hud_pause_button") { engine.openMenu("PAUSE") }
+                    }
+
+                    ComboCounterHud(hud = hud)
+                }
+            }
+        }
+
+        // Floating Trade Feedback Popup (e.g., "+54c", "HAGGLE -15%!")
+        AnimatedVisibility(
+            visible = hud.tradePopup != null,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .safeDrawingPadding()
+                .padding(start = 18.dp, top = 84.dp)
+        ) {
+            RetroPixelBox(
+                borderColor = EmeraldCrest,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = hud.tradePopup.orEmpty(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = EmeraldCrest
+                )
             }
         }
 
@@ -362,7 +489,7 @@ private fun GamePlayScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .safeDrawingPadding()
-                .padding(top = 74.dp)
+                .padding(top = 76.dp)
         ) {
             RetroPixelBox(
                 borderColor = RetroPixelGold,
@@ -376,19 +503,66 @@ private fun GamePlayScreen(
             }
         }
 
-        // 3. Ergonomic Landscape Touch Controls (Retro-styled dark-blue & gold, progressive unlock)
+        // Grab-Escape Prompt Bar (centered above touch controls when grabbed by a brute/thug)
+        AnimatedVisibility(
+            visible = hud.isGrabbed && hud.dialogue == null && hud.openMenuTab == null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .safeDrawingPadding()
+                .padding(bottom = 26.dp)
+        ) {
+            RetroPixelBox(
+                modifier = Modifier
+                    .width(260.dp)
+                    .testTag("grab_escape_bar"),
+                borderColor = CrimsonBlood,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "GRABBED! TAP PUSH OR MASH PUNCH",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFFFB4B4)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    RetroPixelBar(
+                        progress = hud.grabEscapeRatio.coerceIn(0f, 1f),
+                        fillColor = RetroPixelGold,
+                        height = 8.dp
+                    )
+                }
+            }
+        }
+
+        // 3. Ergonomic Landscape Touch Controls (Multi-pointer Circular Action Ring + Left-Handed Mirror)
         if (hud.activeCutscene == null && hud.dialogue == null && hud.openMenuTab == null) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
+                val availW = maxWidth
+                val joyAlignment = if (leftHanded) Alignment.BottomEnd else Alignment.BottomStart
+                val ringAlignment = if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd
+
+                // Movement Joystick + Sprint Toggle
                 Row(
-                    modifier = Modifier.align(Alignment.BottomStart),
+                    modifier = Modifier.align(joyAlignment),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (leftHanded) {
+                        SprintToggleButton(
+                            visible = hud.combatUnlocked,
+                            sprintToggled = sprintToggled,
+                            onToggle = {
+                                sprintToggled = !sprintToggled
+                                engine.isSprinting = sprintToggled
+                            }
+                        )
+                    }
                     VirtualJoystick(
                         onMove = { dx, dy ->
                             engine.joyX = dx
@@ -396,35 +570,23 @@ private fun GamePlayScreen(
                         },
                         modifier = Modifier.testTag("virtual_joystick")
                     )
-
-                    AnimatedVisibility(visible = hud.combatUnlocked) {
-                        RetroPixelBox(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable {
-                                    sprintToggled = !sprintToggled
-                                    engine.isSprinting = sprintToggled
-                                }
-                                .testTag("sprint_button"),
-                            borderColor = if (sprintToggled) SubaruOrange else RetroPixelRim,
-                            topColor = if (sprintToggled) Color(0xFF284699) else RetroNavyTop,
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.DirectionsRun,
-                                    contentDescription = "Toggle Sprint",
-                                    tint = if (sprintToggled) SubaruOrange else Color.White
-                                )
+                    if (!leftHanded) {
+                        SprintToggleButton(
+                            visible = hud.combatUnlocked,
+                            sprintToggled = sprintToggled,
+                            onToggle = {
+                                sprintToggled = !sprintToggled
+                                engine.isSprinting = sprintToggled
                             }
-                        }
+                        )
                     }
                 }
 
+                // Combat Circular Action Ring + Dodge + Interact Prompt
                 Column(
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.align(ringAlignment),
+                    horizontalAlignment = if (leftHanded) Alignment.Start else Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (hud.interactionPrompt != null) {
                         RetroPixelBox(
@@ -434,77 +596,74 @@ private fun GamePlayScreen(
                             borderColor = RetroPixelGold,
                             topColor = Color(0xFF244599),
                             bottomColor = Color(0xFF142863),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Default.TouchApp, contentDescription = "Interact", tint = RetroPixelGold, modifier = Modifier.size(18.dp))
-                                Text(hud.interactionPrompt.uppercase(), style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                Icon(
+                                    Icons.Default.TouchApp,
+                                    contentDescription = "Interact",
+                                    tint = RetroPixelGold,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    hud.interactionPrompt.uppercase(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White
+                                )
                             }
                         }
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AnimatedVisibility(visible = hud.combatUnlocked) {
-                            RetroPixelBox(
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .pointerInput(Unit) {
-                                        detectTapGestures(
-                                            onPress = {
-                                                engine.setBlocking(true)
-                                                tryAwaitRelease()
-                                                engine.setBlocking(false)
-                                            }
-                                        )
-                                    }
-                                    .testTag("block_button"),
-                                borderColor = if (hud.isBlocking) EmiliaIce else RetroPixelRim,
-                                topColor = if (hud.isBlocking) Color(0xFF225599) else RetroNavyTop,
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Shield, contentDescription = "Block", tint = EmiliaIce)
-                                }
+                        if (!leftHanded) {
+                            AnimatedVisibility(visible = hud.dodgeUnlocked) {
+                                ActionSquareButton(
+                                    icon = Icons.AutoMirrored.Filled.DirectionsRun,
+                                    label = "Dodge",
+                                    tint = EmeraldCrest,
+                                    sizeDp = 50,
+                                    testTag = "dodge_button",
+                                    onClick = { engine.triggerDodge() },
+                                    modifier = Modifier.padding(bottom = 12.dp)
+                                )
                             }
                         }
 
-                        AnimatedVisibility(visible = hud.dodgeUnlocked) {
-                            ActionSquareButton(
-                                icon = Icons.Default.DirectionsRun,
-                                label = "Dodge",
-                                tint = EmeraldCrest,
-                                sizeDp = 50,
-                                testTag = "dodge_button",
-                                onClick = { engine.triggerDodge() }
-                            )
-                        }
-
-                        AnimatedVisibility(visible = hud.magicUnlocked) {
-                            ActionSquareButton(
-                                icon = Icons.Default.AutoAwesome,
-                                label = "Special",
-                                tint = if (hud.specialCooldownRatio > 0f) Color.Gray else SatellaViolet,
-                                sizeDp = 54,
-                                testTag = "special_button",
-                                onClick = { engine.triggerPlayerSpecial() }
-                            )
-                        }
-
                         AnimatedVisibility(visible = hud.combatUnlocked) {
-                            ActionSquareButton(
-                                icon = Icons.Default.SportsKabaddi,
-                                label = "Attack",
-                                tint = RetroPixelGold,
-                                sizeDp = 62,
-                                testTag = "attack_button",
-                                onClick = { engine.triggerPlayerAttack() }
+                            val magicProvider = MagicButtonProvider(
+                                isLocked = hud.magicLocked,
+                                label = hud.magicSpellLabel,
+                                cooldownRatio = hud.specialCooldownRatio,
+                                lowFlash = hud.magicLowFlash
                             )
+                            ActionRingOverlay(
+                                hud = hud,
+                                magicProvider = magicProvider,
+                                leftHanded = leftHanded,
+                                availableWidthDp = availW,
+                                onInput = { input -> engine.handleCombatInput(input) },
+                                onSetBlocking = { blocking -> engine.setBlocking(blocking) }
+                            )
+                        }
+
+                        if (leftHanded) {
+                            AnimatedVisibility(visible = hud.dodgeUnlocked) {
+                                ActionSquareButton(
+                                    icon = Icons.AutoMirrored.Filled.DirectionsRun,
+                                    label = "Dodge",
+                                    tint = EmeraldCrest,
+                                    sizeDp = 50,
+                                    testTag = "dodge_button",
+                                    onClick = { engine.triggerDodge() },
+                                    modifier = Modifier.padding(bottom = 12.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -525,14 +684,27 @@ private fun GamePlayScreen(
             RpgMenuModal(
                 hud = hud,
                 saveSlots = saveSlots,
+                saveBackups = saveBackups,
                 settings = settings,
+                computeSellPrice = { shopId, item -> engine.computeSellPrice(shopId, item) },
+                isItemEquipped = { itemId -> engine.isItemEquipped(itemId) },
                 onSelectTab = { engine.openMenu(it) },
                 onUseItem = { engine.useInventoryItem(it) },
+                onEquipItem = { engine.equipItem(it) },
+                onUnequipSlot = { engine.unequipSlot(it) },
+                onUnlockSkill = { engine.unlockSkillNode(it) },
+                onBindSpell = { charId, spellId -> engine.bindSpell(charId, spellId) },
                 onBuyItem = { engine.buyShopItem(it) },
+                onSellItem = { engine.sellInventoryItem(it) },
+                onAttemptHaggle = { engine.attemptHaggle(it) },
                 onSwitchCharacter = { engine.switchPlayableCharacter(it) },
                 onFastTravel = { m, tx, ty -> engine.warpToMap(m, tx, ty) },
                 onSaveSlot = { id, lbl -> engine.saveToSlot(id, lbl) },
                 onLoadSlot = { id -> engine.loadFromSlot(id) },
+                onRestoreBackup = { backupId -> engine.restoreBackup(backupId) },
+                onDeleteBackup = { backupId -> engine.deleteBackup(backupId) },
+                onExportJson = { engine.exportCurrentSaveJson() },
+                onImportJson = { raw -> engine.importSaveJson(raw) },
                 onUpdateSettings = { engine.updateSettings(it) },
                 onExitToTitle = { engine.returnToMainMenu() }
             )
@@ -549,18 +721,67 @@ private fun GamePlayScreen(
 }
 
 @Composable
+private fun SprintToggleButton(
+    visible: Boolean,
+    sprintToggled: Boolean,
+    onToggle: () -> Unit
+) {
+    AnimatedVisibility(visible = visible) {
+        RetroPixelBox(
+            modifier = Modifier
+                .size(48.dp)
+                .clickable { onToggle() }
+                .testTag("sprint_button"),
+            borderColor = if (sprintToggled) SubaruOrange else RetroPixelRim,
+            topColor = if (sprintToggled) Color(0xFF284699) else RetroNavyTop,
+            contentPadding = PaddingValues(0.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.DirectionsRun,
+                    contentDescription = "Toggle Sprint",
+                    tint = if (sprintToggled) SubaruOrange else Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HudIconButton(
     icon: ImageVector,
     description: String,
     tag: String,
+    badgeText: String? = null,
     onClick: () -> Unit
 ) {
-    RetroPixelBox(
-        modifier = Modifier.size(48.dp).testTag(tag),
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        IconButton(onClick = onClick, modifier = Modifier.fillMaxSize()) {
-            Icon(icon, contentDescription = description, tint = Color.White)
+    Box(modifier = Modifier.size(48.dp)) {
+        RetroPixelBox(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag(tag),
+            contentPadding = PaddingValues(0.dp)
+        ) {
+            IconButton(onClick = onClick, modifier = Modifier.fillMaxSize()) {
+                Icon(icon, contentDescription = description, tint = Color.White)
+            }
+        }
+        if (badgeText != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .background(RetroPixelGold, RoundedCornerShape(3.dp))
+                    .border(1.dp, Color(0xFF0A1026), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = badgeText,
+                    color = Color(0xFF0A1026),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
         }
     }
 }
@@ -572,10 +793,11 @@ private fun ActionSquareButton(
     tint: Color,
     sizeDp: Int,
     testTag: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     RetroPixelBox(
-        modifier = Modifier
+        modifier = modifier
             .size(sizeDp.dp)
             .clickable { onClick() }
             .testTag(testTag),
@@ -597,7 +819,7 @@ private fun VirtualJoystick(
 
     Box(
         modifier = modifier
-            .size(124.dp)
+            .size(120.dp)
             .pointerInput(Unit) {
                 val maxR = size.width / 2f - 22f
                 detectDragGestures(
@@ -628,8 +850,13 @@ private fun VirtualJoystick(
             val center = Offset(size.width / 2f, size.height / 2f)
             val outerR = size.width / 2f - 4f
             drawCircle(Color(0xB80A1436), radius = outerR, center = center)
-            drawCircle(RetroPixelRim.copy(alpha = 0.8f), radius = outerR, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5f))
-            drawCircle(RetroPixelGold, radius = 21f, center = center + knobOffset)
+            drawCircle(
+                RetroPixelRim.copy(alpha = 0.8f),
+                radius = outerR,
+                center = center,
+                style = Stroke(width = 3.5f)
+            )
+            drawCircle(RetroPixelGold, radius = 20f, center = center + knobOffset)
         }
     }
 }

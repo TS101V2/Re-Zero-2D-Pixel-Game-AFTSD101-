@@ -8,8 +8,9 @@ import com.example.game.model.NpcId
 
 /**
  * Image-based cutscene & multi-panel comic sequence controller for key Re:Zero story beats.
- * Drives the high-resolution 'Truck Hit' intro, comic-panel aftermath, alley rescue, manor
- * arrival, and Emilia true-name reveal sequences.
+ * Drives the canon late-night Japanese convenience store opening (everyday shopping, eerie
+ * foreshadowing flashes, sudden sensory-distortion transport to Lugunica), plus alley rescue,
+ * manor arrival, and Emilia's true-name reveal.
  */
 class CutsceneManager {
 
@@ -55,55 +56,61 @@ class CutsceneManager {
     }
 
     companion object {
-        fun buildIntroTruckCutscene(): CutsceneSequence = CutsceneSequence(
-            id = "intro_isekai_truck",
+        /** Backwards-compatible alias that now launches the canon convenience store intro. */
+        fun buildIntroTruckCutscene(): CutsceneSequence = buildIntroKonbiniCutscene()
+
+        fun buildIntroKonbiniCutscene(): CutsceneSequence = CutsceneSequence(
+            id = "intro_konbini_isekai",
             slides = listOf(
                 CutsceneSlide(
-                    title = "CONVENIENCE STORE NIGHT — EARTH",
+                    title = "EVERYDAY SHOPPING — LATE-NIGHT KONBINI",
                     speaker = "SUBARU NATSUKI",
-                    caption = "Just a normal late-night convenience store run... Huh?! Why are those headlights coming straight onto the sidewalk—WAIT, STOP!!",
-                    visualKind = CutsceneVisualKind.TRUCK_PANIC,
-                    sfxBurst = "BEEP-BEEP!!",
+                    caption = "Cup ramen, corn soup chips, and a cold drink... Just a quiet late-night convenience store run under buzzing fluorescent lights.",
+                    visualKind = CutsceneVisualKind.KONBINI_SHOP,
+                    sfxBurst = "DING-DONG",
                     isSubaru = true
                 ),
                 CutsceneSlide(
-                    title = "SKRRT!! CRASH!!",
-                    speaker = "DELIVERY TRUCK DIV677",
-                    caption = "Tires screech across wet asphalt as crates burst from the skidding box truck in a blinding golden impact flash!",
-                    visualKind = CutsceneVisualKind.TRUCK_IMPACT,
-                    showFlashOnEnter = true,
-                    sfxBurst = "CRASH!!"
-                ),
-                CutsceneSlide(
-                    title = "COMIC AFTERMATH — MID-AIR PANIC",
+                    title = "EERIE FORESHADOWING — FLEETING FLASH",
                     speaker = "SUBARU NATSUKI",
-                    caption = "My corn soup chips! My silver flip phone! Wait—why am I spinning in slow motion?! And what are these violet shadows pulling me under—?!",
-                    visualKind = CutsceneVisualKind.COMIC_AFTER_HIT,
+                    caption = "...W-wait, what was that just now?! Cold blood, a silver-haired girl reaching through shadow, the glint of curved blades—my chest hurts... Did I imagine it?",
+                    visualKind = CutsceneVisualKind.KONBINI_FORESHADOW,
                     isComicPage = true,
-                    sfxBurst = "WHOOSH!!",
+                    showFlashOnEnter = true,
+                    sfxBurst = "THUMP...!",
                     isSubaru = true,
                     comicPanels = listOf(
                         ComicPanelItem(
-                            visualKind = CutsceneVisualKind.TRUCK_IMPACT,
-                            sfxBurst = "WHAM!!",
-                            borderHex = 0xFFE0485A
-                        ),
-                        ComicPanelItem(
-                            visualKind = CutsceneVisualKind.COMIC_AFTER_HIT,
-                            sfxBurst = "NOOO!!",
-                            borderHex = 0xFFF57C2A
-                        ),
-                        ComicPanelItem(
-                            visualKind = CutsceneVisualKind.PLAZA_ARRIVAL,
-                            sfxBurst = "FLASH!!",
+                            visualKind = CutsceneVisualKind.KONBINI_SHOP,
+                            sfxBurst = "FLICKER...",
                             borderHex = 0xFF7BE3FF
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.KONBINI_FORESHADOW,
+                            sfxBurst = "GLINT!!",
+                            borderHex = 0xFF9C4DFF
+                        ),
+                        ComicPanelItem(
+                            visualKind = CutsceneVisualKind.KONBINI_FORESHADOW,
+                            sfxBurst = "DON'T DIE",
+                            borderHex = 0xFFE0485A,
+                            portraitNpc = NpcId.EMILIA
                         )
                     )
                 ),
                 CutsceneSlide(
+                    title = "SUDDEN TRANSPORT — STEPPING OUTSIDE",
+                    speaker = "SUBARU NATSUKI",
+                    caption = "I grip my plastic grocery bag and step past the sliding doors... Wait—my eyes blink dry, the street noise warps, and neon night splits open into sunlight—?!",
+                    visualKind = CutsceneVisualKind.KONBINI_WARP,
+                    showFlashOnEnter = true,
+                    sfxBurst = "WARP!!",
+                    isSubaru = true
+                ),
+                CutsceneSlide(
                     title = "ROYAL CAPITAL OF LUGUNICA",
                     speaker = "SUBARU NATSUKI",
-                    caption = "...Whoa! No hospital... cobblestone plazas... giant dragon-lizards?! Am I—did I actually get summoned to another world?! Let's ask around!",
+                    caption = "...Whoa!! No convenience store, no asphalt—cobblestone plazas, market stalls, and giant ground dragons?! I actually got summoned to another world! Let's ask around!",
                     visualKind = CutsceneVisualKind.PLAZA_ARRIVAL,
                     isSubaru = true
                 )
