@@ -874,6 +874,12 @@ private fun PauseSettingsTab(
                 Slider(value = settings.sfxVolume, onValueChange = { onUpdateSettings(settings.copy(sfxVolume = it)) })
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("AMBIENT", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Switch(checked = settings.ambientEnabled, onCheckedChange = { onUpdateSettings(settings.copy(ambientEnabled = it)) })
+                }
+                Slider(value = settings.ambientVolume, onValueChange = { onUpdateSettings(settings.copy(ambientVolume = it)) })
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("AUTO-TARGET", style = MaterialTheme.typography.labelLarge, color = Color.White)
                     Switch(checked = settings.autoTargetAssist, onCheckedChange = { onUpdateSettings(settings.copy(autoTargetAssist = it)) })
                 }

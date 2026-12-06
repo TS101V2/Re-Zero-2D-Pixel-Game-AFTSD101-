@@ -894,7 +894,7 @@ private fun buildGtaCityMapBitmap(map: GameMapData, mapProps: List<WorldProp>): 
     fun tileOf(tx: Int, ty: Int): Char =
         if (tx in 0 until map.width && ty in 0 until map.height) map.tileCharAt(tx, ty) else '#'
 
-    fun isRoad(ch: Char): Boolean = ch == 'c' || ch == 'g' || ch == 'b' || ch == 'd'
+    fun isRoad(ch: Char): Boolean = ch == 'c' || ch == 'g' || ch == 'b' || ch == 'd' || ch == '=' || ch == 'C'
     fun isBuilding(ch: Char): Boolean = ch == 'X' || ch == 'R' || ch == 'B'
 
     // Per-tile architectural roof override map (subtle GTA-style muted tonal roofs)
@@ -904,10 +904,12 @@ private fun buildGtaCityMapBitmap(map: GameMapData, mapProps: List<WorldProp>): 
         val pair: Pair<Int, Int>? = when (p.type) {
             PropType.BUILDING_RED_INN, PropType.BUILDING_TERRACOTTA_TAVERN, PropType.BUILDING_CARVED_HALL ->
                 0xFF6B4C43.toInt() to 0xFF8C665A.toInt()
-            PropType.BUILDING_BLUE_SHOP, PropType.BUILDING_BLUE_WATCHTOWER ->
+            PropType.BUILDING_BLUE_SHOP, PropType.BUILDING_BLUE_WATCHTOWER, PropType.BUILDING_GAZEBO_BLUE ->
                 0xFF425E6E.toInt() to 0xFF5E8296.toInt()
             PropType.BUILDING_SLATE_GUILD ->
                 0xFF4B5361.toInt() to 0xFF687285.toInt()
+            PropType.BUILDING_ROYAL_PALACE ->
+                0xFFD4CBB8.toInt() to 0xFFE6BE53.toInt()
             PropType.BUILDING_CATHEDRAL_KEEP, PropType.BUILDING_MANOR ->
                 0xFF7B8594.toInt() to 0xFFA2AEBF.toInt()
             PropType.BUILDING_CLOCK_SPIRE ->
@@ -1027,6 +1029,20 @@ private fun buildGtaCityMapBitmap(map: GameMapData, mapProps: List<WorldProp>): 
                     setPx(bx + 3, by + 3, 0xFFD9E2EC.toInt())
                     setPx(bx + 1, by + 1, 0xFFB8F5FF.toInt())
                 }
+                'C' -> {
+                    fillTile(tx, ty, 0xFFE6BE53.toInt())
+                    setPx(bx, by, 0xFFFFE58F.toInt())
+                    setPx(bx + s - 1, by, 0xFFFFE58F.toInt())
+                }
+                '=' -> {
+                    fillTile(tx, ty, if (alt) 0xFFD9CDB8.toInt() else 0xFFC8BCA6.toInt())
+                    for (dx in 0 until s) setPx(bx + dx, by, 0xFFEDE3D0.toInt())
+                    for (dx in 0 until s) setPx(bx + dx, by + 2, 0xFF9A8E7A.toInt())
+                }
+                'Q' -> {
+                    fillTile(tx, ty, 0xFFA3ABB8.toInt())
+                    for (dx in 0 until s) setPx(bx + dx, by, 0xFFD4DCE8.toInt())
+                }
                 'f' -> fillTile(tx, ty, if (alt) 0xFF66513E.toInt() else 0xFF5D4A38.toInt())
                 's' -> fillTile(tx, ty, if (alt) 0xFF484E5C.toInt() else 0xFF414754.toInt())
                 'T' -> fillTile(tx, ty, 0xFF59402E.toInt())
@@ -1042,7 +1058,7 @@ private fun buildGtaCityMapBitmap(map: GameMapData, mapProps: List<WorldProp>): 
     for (ty in 0 until map.height) {
         for (tx in 0 until map.width) {
             val ch = tileOf(tx, ty)
-            if (ch != 'c' && ch != 'g') continue
+            if (ch != 'c' && ch != 'g' && ch != 'C' && ch != '=') continue
             val bx = tx * s
             val by = ty * s
             if (!isRoad(tileOf(tx, ty - 1))) for (dx in 0 until s) setPx(bx + dx, by, curbCol)

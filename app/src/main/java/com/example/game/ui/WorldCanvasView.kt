@@ -986,6 +986,53 @@ fun WorldCanvasView(
                     }
                 }
 
+                // 5b. Ambient Capital Sky Wildlife: White Doves by day/dusk, Dark Bats at night
+                if (engine.currentMapId == MapId.ROYAL_PLAZA) {
+                    val cullLeft = camX - 100f
+                    val cullRight = camX + viewW / zoom + 100f
+                    val cullTop = camY - 100f
+                    val cullBottom = camY + viewH / zoom + 100f
+                    for (bird in engine.cityLifeController.skyCreatures) {
+                        if (bird.x !in cullLeft..cullRight || bird.y !in cullTop..cullBottom) continue
+                        val flapRate = if (bird.isBat) 9.5f else 6.8f
+                        val flapCycle = ((bird.animTime * flapRate + bird.flapOffset).toInt() % 4 + 4) % 4
+                        val frame = when (flapCycle) {
+                            0 -> 0
+                            1, 3 -> 1
+                            else -> 2
+                        }
+                        val bmp = PixelArtSprites.getSkyCreatureBitmap(bird.isBat, frame)
+                        val drawW = (24f * bird.scale).roundToInt().coerceAtLeast(14)
+                        val drawH = ((if (bird.isBat) 17f else 19f) * bird.scale).roundToInt().coerceAtLeast(12)
+                        val glideBob = sin(bird.animTime * flapRate * 0.5f + bird.flapOffset) * 2.2f
+
+                        // Soft ground shadow far beneath the flying bird/bat
+                        val shAlpha = if (bird.isBat) 0.16f else 0.22f
+                        val shW = (drawW * (0.72f + (if (frame == 1) 0.16f else 0f))).coerceAtLeast(8f)
+                        drawOval(
+                            color = Color(0xFF070912).copy(alpha = shAlpha),
+                            topLeft = Offset(bird.x + 12f - shW * 0.5f, bird.y + 38f),
+                            size = Size(shW, 6.5f)
+                        )
+
+                        withTransform({
+                            if (bird.vx < 0f) {
+                                scale(-1f, 1f, pivot = Offset(bird.x, bird.y))
+                            }
+                        }) {
+                            drawImage(
+                                image = bmp,
+                                dstOffset = IntOffset(
+                                    (bird.x - drawW / 2f).roundToInt(),
+                                    (bird.y - drawH / 2f + glideBob).roundToInt()
+                                ),
+                                dstSize = IntSize(drawW, drawH),
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                    }
+                }
+
                 // 6. Warm Point Light Halos (smoothly brighten from dusk through dawn; dim slightly in storm)
                 val hNow = ((hud.gameHour % 24f) + 24f) % 24f
                 val darknessFactor = when {
@@ -1928,6 +1975,8 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
     if (spriteImg != null) {
         val aspect = spriteImg.widthPx.toFloat() / spriteImg.heightPx.coerceAtLeast(1).toFloat()
         val (targetH, ySink) = when (prop.type) {
+            PropType.BUILDING_ROYAL_PALACE -> 276f to 16f
+            PropType.BUILDING_GAZEBO_BLUE -> if (prop.variant == 1) 136f to 14f else 104f to 12f
             PropType.BUILDING_RED_INN, PropType.BUILDING_BLUE_SHOP -> 190f to 14f
             PropType.BUILDING_MANOR -> 208f to 14f
             PropType.BUILDING_CATHEDRAL_KEEP -> 228f to 14f
@@ -1944,7 +1993,14 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
             PropType.BUILDING_ARCH_GATEHOUSE -> 172f to 12f
             PropType.LOOT_HOUSE_EXT -> 168f to 16f
             PropType.SLUM_SHACK -> 152f to 14f
-            PropType.FOUNTAIN_PLAZA -> 144f to 36f
+            PropType.FOUNTAIN_PLAZA -> 152f to 36f
+            PropType.STATUE_WINGED -> 144f to 14f
+            PropType.STATUE_LION -> 64f to 10f
+            PropType.ROYAL_BANNER_BLUE -> if (prop.variant == 1) 96f to 10f else 72f to 8f
+            PropType.STONE_BALUSTRADE -> 42f to 6f
+            PropType.FLOWERBED_RECT -> 42f to 8f
+            PropType.GATE_ARCH_PIER -> 104f to 10f
+            PropType.NOTICE_BOARD -> 72f to 10f
             PropType.TREE_LUSH -> 132f to 14f
             PropType.TREE_PINE -> 138f to 12f
             PropType.TREE_CYPRESS -> 124f to 10f
@@ -1957,9 +2013,11 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
             PropType.ROYAL_BANNER -> 108f to 10f
             PropType.TAVERN_COUNTER -> 86f to 12f
             PropType.FLOWER_CART -> 82f to 12f
+            PropType.STALL_APPA_WAGON -> 100f to 14f
             PropType.STALL_CARAVAN_WAGON -> 92f to 14f
             PropType.STALL_ARMORY_TENT, PropType.STALL_FLORIST_CANOPY -> 84f to 12f
-            PropType.STALL_CANVAS_BOOTH -> 80f to 12f
+            PropType.STALL_CANVAS_BOOTH, PropType.STALL_TEA_PINK -> 84f to 12f
+            PropType.STALL_AWNING_ORANGE -> 76f to 10f
             PropType.STALL_ABBLE, PropType.STALL_POTION -> 76f to 12f
             PropType.ALLEY_DEBRIS -> 60f to 10f
             else -> 40f to 6f
@@ -1968,7 +2026,8 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
         val shadowW = drawW * 0.74f
         val shadowH = when (prop.type) {
             PropType.TREE_LUSH, PropType.TREE_PINE, PropType.TREE_CYPRESS -> 16f
-            PropType.IRON_STREETLAMP -> 10f
+            PropType.IRON_STREETLAMP, PropType.ROYAL_BANNER_BLUE -> 10f
+            PropType.STONE_BALUSTRADE, PropType.FLOWERBED_RECT -> 8f
             else -> 18f
         }
         drawOval(
@@ -1987,7 +2046,11 @@ private fun DrawScope.drawSpriteProp(prop: WorldProp, animFrame: Int, worldAnimT
         val tint = when {
             prop.type == PropType.STALL_CARAVAN_WAGON ||
                 prop.type == PropType.STALL_ARMORY_TENT ||
-                prop.type == PropType.STALL_FLORIST_CANOPY -> null
+                prop.type == PropType.STALL_FLORIST_CANOPY ||
+                prop.type == PropType.STALL_APPA_WAGON ||
+                prop.type == PropType.STALL_TEA_PINK ||
+                prop.type == PropType.STALL_AWNING_ORANGE ||
+                prop.type == PropType.STALL_CANVAS_BOOTH -> null
             prop.shopId == "bazaar_apothecary" -> ColorFilter.tint(Color(0x2836D6E8), BlendMode.SrcAtop)
             prop.shopId == "plaza_armory" -> ColorFilter.tint(Color(0x2C9EB0C7), BlendMode.SrcAtop)
             prop.shopId == "plaza_bakery" -> ColorFilter.tint(Color(0x2CF5B642), BlendMode.SrcAtop)

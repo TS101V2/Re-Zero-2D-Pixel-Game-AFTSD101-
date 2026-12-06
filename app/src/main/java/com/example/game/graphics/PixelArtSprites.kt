@@ -24,6 +24,7 @@ object PixelArtSprites {
     private val tileCache = mutableMapOf<String, ImageBitmap>()
     private val propCache = mutableMapOf<String, ImageBitmap>()
     private val itemIconCache = mutableMapOf<String, ImageBitmap>()
+    private val skyCreatureCache = mutableMapOf<String, ImageBitmap>()
 
     fun init(resources: Resources) {
         SpriteImageLoader.init(resources)
@@ -94,12 +95,12 @@ object PixelArtSprites {
         variant: Int = 0,
         animFrame: Int = 0
     ): SpriteImageLoader.LoadedSprite? {
-        if (HdCityBuildings.isCityAsset(type)) {
+        if (HdCityBuildings.isCityAsset(type, variant)) {
             val f = if (HdCityBuildings.isAnimatedCityAsset(type)) animFrame % 4 else 0
             val mirror = angle == com.example.game.model.PropAngle.ISO_SE
-            val key = "CITY_${type.name}_${f}_$mirror"
+            val key = "CITY_${type.name}_${variant}_${f}_$mirror"
             return cityPropCache.getOrPut(key) {
-                val bmp = HdCityBuildings.renderCityProp(type, f)
+                val bmp = HdCityBuildings.renderCityProp(type, f, variant)
                 SpriteImageLoader.LoadedSprite(
                     bitmap = bmp.asImageBitmap(),
                     widthPx = bmp.width,
@@ -241,5 +242,113 @@ object PixelArtSprites {
             c.drawRect(4f, 4f, 60f, 60f, p)
         }
         return bmp
+    }
+
+    fun getSkyCreatureBitmap(isBat: Boolean, flapFrame: Int): ImageBitmap {
+        val f = ((flapFrame % 3) + 3) % 3
+        val key = "${if (isBat) "BAT" else "DOVE"}_$f"
+        return skyCreatureCache.getOrPut(key) {
+            buildSkyCreatureBuffer(isBat, f).toBitmap().asImageBitmap()
+        }
+    }
+
+    fun buildSkyCreatureBuffer(isBat: Boolean, flapFrame: Int): PixelBuffer {
+        val f = ((flapFrame % 3) + 3) % 3
+        return if (isBat) buildBatBuffer(f) else buildDoveBuffer(f)
+    }
+
+    private fun buildDoveBuffer(flapFrame: Int): PixelBuffer {
+        val buf = PixelBuffer(20, 16)
+        val white = 0xFFF8FAFF.toInt()
+        val shade = 0xFFB8C9E2.toInt()
+        val tailCol = 0xFFDDE7F6.toInt()
+        val beakCol = 0xFFF5A623.toInt()
+        val eyeCol = 0xFF151926.toInt()
+        val outline = 0xFF1F273B.toInt()
+
+        // Fanned dove tail (left side, flying East +X)
+        buf.rect(1, 7, 4, 3, tailCol)
+        buf.px(1, 6, white)
+        buf.px(1, 10, shade)
+        // Plump white body & breast
+        buf.ellipseShaded(8.5f, 8.5f, 4.4f, 2.7f, white, white, shade)
+        // Rounded head & small crest
+        buf.ellipse(13.2f, 6.4f, 2.2f, 2.1f, white)
+        buf.px(13, 6, shade)
+        // Eye & tiny beak facing East
+        buf.px(14, 6, eyeCol)
+        buf.px(16, 6, beakCol)
+        buf.px(17, 7, beakCol)
+
+        // Wing pose per frame: 0 = upstroke, 1 = level glide, 2 = downstroke
+        when (flapFrame) {
+            0 -> {
+                buf.line(7, 7, 10, 2, white)
+                buf.line(8, 7, 11, 3, white)
+                buf.line(6, 6, 9, 2, tailCol)
+                buf.px(12, 3, shade)
+            }
+            1 -> {
+                buf.rect(6, 5, 6, 2, white)
+                buf.rect(5, 6, 5, 2, tailCol)
+                buf.px(5, 5, shade)
+            }
+            else -> {
+                buf.line(7, 9, 9, 13, white)
+                buf.line(8, 9, 10, 13, shade)
+                buf.line(6, 9, 7, 12, tailCol)
+            }
+        }
+        buf.outlineOpaque(outline)
+        return buf
+    }
+
+    private fun buildBatBuffer(flapFrame: Int): PixelBuffer {
+        val buf = PixelBuffer(20, 14)
+        val fur = 0xFF191128.toInt()
+        val wingDark = 0xFF2B164A.toInt()
+        val wingVein = 0xFF6B3DB5.toInt()
+        val eyeCol = 0xFFFF4D6D.toInt()
+        val outline = 0xFF06030B.toInt()
+
+        // Furry nocturnal body & tiny pointed ears
+        buf.ellipse(10.5f, 7.2f, 2.7f, 2.2f, fur)
+        buf.ellipse(13.5f, 6.5f, 1.8f, 1.8f, fur)
+        buf.px(13, 4, fur)
+        buf.px(15, 4, fur)
+        buf.px(14, 6, eyeCol)
+
+        // Scalloped bat wings across 3 flap frames
+        when (flapFrame) {
+            0 -> {
+                // Wings swept high
+                for (x in 4..11) {
+                    val topY = (7 - (x - 3) / 2).coerceIn(1, 7)
+                    buf.line(9, 6, x, topY, wingDark)
+                }
+                buf.line(9, 6, 5, 2, wingVein)
+                buf.line(9, 6, 8, 1, wingVein)
+            }
+            1 -> {
+                // Wide glide wings
+                buf.rect(3, 5, 7, 3, wingDark)
+                buf.px(3, 8, wingDark)
+                buf.px(5, 8, wingDark)
+                buf.px(7, 8, wingDark)
+                buf.line(9, 6, 4, 5, wingVein)
+                buf.line(9, 6, 6, 6, wingVein)
+            }
+            else -> {
+                // Wings swept downward
+                for (x in 5..11) {
+                    val botY = (7 + (11 - x)).coerceIn(7, 12)
+                    buf.line(9, 7, x, botY, wingDark)
+                }
+                buf.line(9, 7, 6, 11, wingVein)
+                buf.line(9, 7, 8, 12, wingVein)
+            }
+        }
+        buf.outlineOpaque(outline)
+        return buf
     }
 }

@@ -95,10 +95,28 @@ fun ReZeroAppRoot(engine: GameEngine) {
     val settings by engine.settings.collectAsStateWithLifecycle()
 
     when (hud.screen) {
+        ScreenRoute.BOOTUP -> BootupCinematicOverlay(
+            onSfx = { engine.triggerBootupSfx(it) },
+            onAudioFade = { engine.updateBootupAudioFade(it) },
+            onFinished = { engine.completeBootupCinematic() }
+        ) {
+            MainMenuScreen(
+                hasSavedGame = engine.hasSavedGame(),
+                saveSlots = saveSlots,
+                settings = settings,
+                onContinue = { engine.continueMostRecent() },
+                onLoadSlot = { engine.loadFromSlot(it) },
+                onStartNew = { engine.startNewGame() },
+                onUpdateSettings = { engine.updateSettings(it) }
+            )
+        }
+
         ScreenRoute.MAIN_MENU -> MainMenuScreen(
             hasSavedGame = engine.hasSavedGame(),
+            saveSlots = saveSlots,
             settings = settings,
             onContinue = { engine.continueMostRecent() },
+            onLoadSlot = { engine.loadFromSlot(it) },
             onStartNew = { engine.startNewGame() },
             onUpdateSettings = { engine.updateSettings(it) }
         )

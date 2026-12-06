@@ -204,8 +204,10 @@ class SaveRepository(private val context: Context) {
     private object Keys {
         val MUSIC_ENABLED = booleanPreferencesKey("music_enabled")
         val SFX_ENABLED = booleanPreferencesKey("sfx_enabled")
+        val AMBIENT_ENABLED = booleanPreferencesKey("ambient_enabled")
         val MUSIC_VOL = floatPreferencesKey("music_volume")
         val SFX_VOL = floatPreferencesKey("sfx_volume")
+        val AMBIENT_VOL = floatPreferencesKey("ambient_volume")
         val AUTO_ASSIST = booleanPreferencesKey("auto_target_assist")
         val MINI_HINTS = booleanPreferencesKey("show_mini_hints")
         val HAPTICS = booleanPreferencesKey("haptics_enabled")
@@ -216,8 +218,10 @@ class SaveRepository(private val context: Context) {
         GameSettings(
             musicEnabled = prefs[Keys.MUSIC_ENABLED] ?: true,
             sfxEnabled = prefs[Keys.SFX_ENABLED] ?: true,
+            ambientEnabled = prefs[Keys.AMBIENT_ENABLED] ?: true,
             musicVolume = prefs[Keys.MUSIC_VOL] ?: 0.65f,
             sfxVolume = prefs[Keys.SFX_VOL] ?: 0.8f,
+            ambientVolume = prefs[Keys.AMBIENT_VOL] ?: 0.45f,
             autoTargetAssist = prefs[Keys.AUTO_ASSIST] ?: true,
             showMiniHints = prefs[Keys.MINI_HINTS] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS] ?: true,
@@ -229,8 +233,10 @@ class SaveRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.MUSIC_ENABLED] = settings.musicEnabled
             prefs[Keys.SFX_ENABLED] = settings.sfxEnabled
+            prefs[Keys.AMBIENT_ENABLED] = settings.ambientEnabled
             prefs[Keys.MUSIC_VOL] = settings.musicVolume
             prefs[Keys.SFX_VOL] = settings.sfxVolume
+            prefs[Keys.AMBIENT_VOL] = settings.ambientVolume
             prefs[Keys.AUTO_ASSIST] = settings.autoTargetAssist
             prefs[Keys.MINI_HINTS] = settings.showMiniHints
             prefs[Keys.HAPTICS] = settings.hapticsEnabled

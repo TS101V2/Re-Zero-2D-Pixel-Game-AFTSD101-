@@ -101,6 +101,18 @@ data class PickpocketKid(
     var barkTimer: Float = 0f
 )
 
+data class SkyCreature(
+    val id: String,
+    var isBat: Boolean,
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    val flapOffset: Float,
+    val scale: Float = 1.0f,
+    var animTime: Float = 0f
+)
+
 /**
  * Simulates the living populace of Lugunica's Royal Capital (`MapId.ROYAL_PLAZA`):
  *  - Diverse fantasy townsfolk (Humans, Dwarves, Elves, Lizardmen) who stroll the districts
@@ -109,6 +121,7 @@ data class PickpocketKid(
  *    and stopping periodically at major squares to trade rare goods.
  *  - Nimble street-urchin kid pickpockets who can swipe a handful of copper coins if
  *    Subaru passes close by—chase and tag/talk to them to recover the stolen pouch!
+ *  - Overhead flocks of white capital doves during daytime/dusk and night bats after dusk.
  */
 class CityLifeController(
     private val rng: Random = Random.Default
@@ -116,6 +129,7 @@ class CityLifeController(
     val citizens: CopyOnWriteArrayList<AmbientCitizen> = CopyOnWriteArrayList()
     val carriages: CopyOnWriteArrayList<TradeCarriage> = CopyOnWriteArrayList()
     val pickpockets: CopyOnWriteArrayList<PickpocketKid> = CopyOnWriteArrayList()
+    val skyCreatures: CopyOnWriteArrayList<SkyCreature> = CopyOnWriteArrayList()
 
     companion object {
         // Grand E-W Boulevard center track (ty = 35.68, clear of fountain & monument statue)
@@ -134,10 +148,12 @@ class CityLifeController(
         citizens.clear()
         carriages.clear()
         pickpockets.clear()
+        skyCreatures.clear()
 
         citizens.addAll(buildInitialCitizens())
         carriages.addAll(buildInitialCarriages())
         pickpockets.addAll(buildInitialPickpockets())
+        skyCreatures.addAll(buildInitialSkyCreatures(isNightHour(initialHour)))
 
         // Align initial indoor/outdoor state with starting clock
         val deepNight = initialHour >= 20.5f || initialHour < 6.0f
@@ -178,6 +194,40 @@ class CityLifeController(
         stepCitizens(dt, map, duskWalkHome, curfewIndoors, h)
         stepCarriages(dt, h, onCarriageArrived)
         stepPickpockets(dt, map, h, playerX, playerY, playerCoins, allowTheft, onPickpocketSteal, onPickpocketEscaped)
+        stepSkyCreatures(dt, h)
+    }
+
+    fun isNightHour(hour: Float): Boolean {
+        val h = ((hour % 24f) + 24f) % 24f
+        return h >= 20.0f || h < 6.0f
+    }
+
+    fun stepSkyCreatures(dt: Float, gameHour: Float) {
+        val nightNow = isNightHour(gameHour)
+        val minX = -96f
+        val maxX = 3168f
+        val minY = -96f
+        val maxY = 2272f
+        val spanX = maxX - minX
+        val spanY = maxY - minY
+        for (c in skyCreatures) {
+            if (c.isBat != nightNow) {
+                c.isBat = nightNow
+                val signX = if (c.vx >= 0f) 1f else -1f
+                val baseSpeed = if (nightNow) 74f else 54f
+                c.vx = signX * (baseSpeed + abs(c.vx) % 24f)
+            }
+            c.animTime += dt
+            val speedScale = if (c.isBat) 1.18f else 1.0f
+            val swoop = if (c.isBat) sin(c.animTime * 2.8f + c.flapOffset) * 14f else sin(c.animTime * 1.4f + c.flapOffset) * 6f
+            c.x += c.vx * speedScale * dt
+            c.y += (c.vy * speedScale + swoop) * dt
+
+            if (c.x < minX) c.x += spanX
+            if (c.x > maxX) c.x -= spanX
+            if (c.y < minY) c.y += spanY
+            if (c.y > maxY) c.y -= spanY
+        }
     }
 
     private fun stepCitizens(
@@ -619,7 +669,7 @@ class CityLifeController(
             species = CitizenSpecies.HUMAN_MALE,
             x = 1408f, y = 1136f,
             waypoints = listOf(1376f to 1088f, 1664f to 1088f, 1696f to 1248f, 1376f to 1248f),
-            homeDoorX = 1232f, homeDoorY = 848f,
+            homeDoorX = 768f, homeDoorY = 704f,
             homeName = "Golden Dragon Tavern",
             walkSpeed = 26f,
             dayLines = listOf(
@@ -627,7 +677,7 @@ class CityLifeController(
                 "Ground-dragon carriages roll down the Grand Boulevard all day—flag one down when it stops to trade!"
             ),
             duskLines = listOf(
-                "Sun's dipping behind the citadel spires. I'm heading back to the Golden Dragon Tavern before dark.",
+                "Sun's dipping behind the royal palace spires. I'm heading back to the Golden Dragon Tavern before dark.",
                 "Best lock up your pack after twilight—Lugunica's alleys grow quiet fast."
             )
         ),
@@ -637,16 +687,16 @@ class CityLifeController(
             title = "Market Homemaker",
             species = CitizenSpecies.HUMAN_FEMALE,
             x = 1664f, y = 1184f,
-            waypoints = listOf(1664f to 1184f, 1680f to 976f, 1424f to 976f, 1440f to 1232f),
-            homeDoorX = 1232f, homeDoorY = 1488f,
-            homeName = "Plaza Twin Townhouses",
+            waypoints = listOf(1664f to 1184f, 1696f to 992f, 1376f to 992f, 1440f to 1248f),
+            homeDoorX = 304f, homeDoorY = 384f,
+            homeName = "Twin Gable Row",
             walkSpeed = 24f,
             dayLines = listOf(
                 "Oh, what an unusual black-and-orange outfit! Are you a traveler from Kararagi?",
-                "Kadomon's abbles are extra sweet this morning, and the bakery in the southwest makes fresh brioche."
+                "Kadomon's abbles are extra sweet this morning, and the bakery south of the canal makes fresh brioche."
             ),
             duskLines = listOf(
-                "Supper will burn if I don't hurry home to the Twin Townhouses!",
+                "Supper will burn if I don't hurry home to Twin Gable Row!",
                 "The iron streetlamps along the plaza always look lovely when evening settles in."
             )
         ),
@@ -656,13 +706,13 @@ class CityLifeController(
             title = "Bronze Tinker",
             species = CitizenSpecies.DWARF,
             x = 1328f, y = 1216f,
-            waypoints = listOf(1328f to 1216f, 1520f to 1296f, 1744f to 1264f, 1344f to 1040f),
-            homeDoorX = 1712f, homeDoorY = 848f,
+            waypoints = listOf(1328f to 1216f, 1536f to 1296f, 1744f to 1264f, 1344f to 1024f),
+            homeDoorX = 1920f, homeDoorY = 704f,
             homeName = "Capital Notary & Guild",
             walkSpeed = 23f,
             dayLines = listOf(
-                "Hah! Fine cobblestone work in this square—my clan helped set half the curbs east of the canal!",
-                "Need honest steel? Cross the east canal bridge to the Grand Royal Forge."
+                "Hah! Fine sandstone paving in this square—my clan helped set half the curbs east of the guildhall!",
+                "Need honest steel? Cross the northeast canal bridge to the Grand Royal Forge."
             ),
             duskLines = listOf(
                 "My boots have earned a mug of dark ale. Heading inside the guildhall for the night!",
@@ -675,12 +725,12 @@ class CityLifeController(
             title = "Wandering Botanist",
             species = CitizenSpecies.ELF,
             x = 1616f, y = 960f,
-            waypoints = listOf(1616f to 960f, 1792f to 1024f, 1776f to 1232f, 1504f to 944f),
-            homeDoorX = 1936f, homeDoorY = 1008f,
+            waypoints = listOf(1616f to 960f, 1792f to 1024f, 1776f to 1232f, 1488f to 928f),
+            homeDoorX = 2528f, homeDoorY = 768f,
             homeName = "Sunlit Merchant Hall",
             walkSpeed = 28f,
             dayLines = listOf(
-                "The breeze off the east canal carries wildflower scent all the way from Cypress Terrace.",
+                "The breeze off the south canal carries wildflower scent all the way from Cypress Terrace.",
                 "Folk stare at pointed ears less here in the grand market than in the back alleys, thankfully."
             ),
             duskLines = listOf(
@@ -695,13 +745,13 @@ class CityLifeController(
             species = CitizenSpecies.LIZARDMAN,
             x = 1488f, y = 1280f,
             waypoints = listOf(1488f to 1280f, 1296f to 1152f, 1536f to 1136f, 1824f to 1152f),
-            homeDoorX = 1744f, homeDoorY = 1488f,
-            homeName = "Magistrate Rowhouse",
-            nightOwl = true, // One sturdy demi-human escort watches the plaza at night!
+            homeDoorX = 2912f, homeDoorY = 1408f,
+            homeName = "East Ward Customs",
+            nightOwl = true,
             walkSpeed = 29f,
             dayLines = listOf(
                 "Sss... warm afternoon sun feels good on my scales. Good day for trading dragon-caravan cargo!",
-                "Keep an eye on the Royal Selection rumors—even the guards are edgy this week."
+                "Keep an eye on the Royal Selection rumors—notice boards up north stay busy all week."
             ),
             duskLines = listOf(
                 "I take the late-night watch near the Fountain Plaza. Cold air slows my tail, not my eyes.",
@@ -715,15 +765,16 @@ class CityLifeController(
             name = "Mira",
             title = "Inn Seamstress",
             species = CitizenSpecies.HUMAN_FEMALE,
-            x = 768f, y = 1040f,
-            waypoints = listOf(768f to 1040f, 928f to 1040f, 928f to 1200f, 704f to 1200f),
-            homeDoorX = 816f, homeDoorY = 912f,
+            x = 592f, y = 1040f,
+            waypoints = listOf(592f to 1040f, 960f to 1040f, 960f to 1184f, 592f to 1184f),
+            homeDoorX = com.example.game.graphics.RoyalCityBuilder.INN_DOOR_X,
+            homeDoorY = com.example.game.graphics.RoyalCityBuilder.INN_EXIT_Y,
             homeName = "Silver Dragon Inn",
             tintHex = 0xFFFFE6D8L,
             walkSpeed = 25f,
             dayLines = listOf(
-                "The Silver Dragon Inn sits right on the north side of Monument Square—best warm stew in the ward!",
-                "There's a cheeky little hooded kid loitering by the statue sometimes. Hold your coins tight."
+                "The Silver Dragon Inn sits right at the northwest corner of Monument Square—best warm stew in the ward!",
+                "There's a cheeky little hooded kid loitering by the winged statue sometimes. Hold your coins tight."
             ),
             duskLines = listOf(
                 "Heading back inside the Silver Dragon Inn to mend tablecloths by candlelight."
@@ -735,9 +786,9 @@ class CityLifeController(
             title = "West Gate Courier",
             species = CitizenSpecies.LIZARDMAN,
             x = 320f, y = 1136f,
-            waypoints = listOf(224f to 1136f, 544f to 1136f, 400f to 1024f, 304f to 944f),
-            homeDoorX = 304f, homeDoorY = 944f,
-            homeName = "West Gate Guardhouse",
+            waypoints = listOf(192f to 1136f, 512f to 1136f, 384f to 1024f, 256f to 992f),
+            homeDoorX = 256f, homeDoorY = 992f,
+            homeName = "West Ward House",
             tintHex = 0xFFD9F7E4L,
             walkSpeed = 30f,
             dayLines = listOf(
@@ -745,7 +796,7 @@ class CityLifeController(
                 "Ground-dragon wagons roll straight through here toward the central fountain."
             ),
             duskLines = listOf(
-                "Turning in my courier satchel at the West Gate Guardhouse for the evening."
+                "Turning in my courier satchel at the West Ward House for the evening."
             )
         ),
         AmbientCitizen(
@@ -753,16 +804,16 @@ class CityLifeController(
             name = "Bori",
             title = "Stone Mason",
             species = CitizenSpecies.DWARF,
-            x = 896f, y = 1184f,
-            waypoints = listOf(672f to 1184f, 928f to 1184f, 928f to 1008f, 672f to 1008f),
-            homeDoorX = 624f, homeDoorY = 1424f,
-            homeName = "South Square Cottage",
-            nightOwl = true, // Strolls near the Silver Dragon Inn lanterns at night
+            x = 928f, y = 1184f,
+            waypoints = listOf(640f to 1184f, 960f to 1184f, 960f to 1024f, 640f to 1024f),
+            homeDoorX = 288f, homeDoorY = 1408f,
+            homeName = "Cobbler's House",
+            nightOwl = true,
             tintHex = 0xFFEADBC8L,
             walkSpeed = 22f,
             dayLines = listOf(
-                "See that angel statue in the center? Not a single crack after two hundred winters!",
-                "Never haggle with a dwarf on an empty stomach—buy a skewer first!"
+                "See that winged royal statue in Monument Square? Not a single crack after two hundred winters!",
+                "Never haggle with a dwarf on an empty stomach—grab a pastry first!"
             ),
             duskLines = listOf(
                 "Even at midnight, Monument Square glows warm under those corner lamps."
@@ -775,18 +826,18 @@ class CityLifeController(
             name = "Lira",
             title = "Herbal Scholar",
             species = CitizenSpecies.ELF,
-            x = 512f, y = 480f,
-            waypoints = listOf(416f to 448f, 640f to 448f, 640f to 304f, 416f to 304f),
-            homeDoorX = 816f, homeDoorY = 208f,
-            homeName = "Sapphire Scroll Shop",
+            x = 512f, y = 448f,
+            waypoints = listOf(416f to 448f, 640f to 448f, 544f to 384f, 416f to 384f),
+            homeDoorX = 288f, homeDoorY = 704f,
+            homeName = "Crystal Vials Shop",
             tintHex = 0xFFE6F0FFL,
             walkSpeed = 27f,
             dayLines = listOf(
                 "I browse the Apothecary Quarter every morning for mana crystals and dried meadow herbs.",
-                "Odd—sometimes an entire shelf of healing salves goes missing in the afternoon!"
+                "Past the hedge balustrade east of here stands the Royal Garden Pavilion."
             ),
             duskLines = listOf(
-                "Back to the Sapphire Scroll Shop before the evening mist dampens my parchment."
+                "Back to Crystal Vials Shop before the evening mist dampens my parchment."
             )
         ),
         AmbientCitizen(
@@ -794,18 +845,18 @@ class CityLifeController(
             name = "Willem",
             title = "Vintner's Apprentice",
             species = CitizenSpecies.HUMAN_MALE,
-            x = 400f, y = 304f,
-            waypoints = listOf(192f to 304f, 688f to 304f, 688f to 592f, 400f to 592f),
-            homeDoorX = 144f, homeDoorY = 208f,
-            homeName = "Amber Mug Tavern",
+            x = 256f, y = 384f,
+            waypoints = listOf(160f to 384f, 416f to 384f, 416f to 480f, 160f to 480f),
+            homeDoorX = 112f, homeDoorY = 224f,
+            homeName = "Royal Apothecary Manor",
             tintHex = 0xFFEADCF5L,
             walkSpeed = 28f,
             dayLines = listOf(
-                "North of here lies the Royal Citadel's hedge labyrinth—folks get turned around inside it all day!",
-                "Amber Mug Tavern brews the sharpest cider in all of Lugunica."
+                "East of here lies the Royal Palace's hedge garden and white marble grand staircase!",
+                "Golden Dragon Tavern just south of the gardens pours the sharpest cider in Lugunica."
             ),
             duskLines = listOf(
-                "Cellar casks won't seal themselves! Hurrying back to the Amber Mug Tavern."
+                "Cellar casks won't seal themselves! Hurrying back to the Royal Apothecary Manor."
             )
         ),
 
@@ -815,9 +866,9 @@ class CityLifeController(
             name = "Thrain",
             title = "Master Armorsmith",
             species = CitizenSpecies.DWARF,
-            x = 2512f, y = 304f,
-            waypoints = listOf(2256f to 304f, 2768f to 304f, 2768f to 592f, 2496f to 592f),
-            homeDoorX = 2512f, homeDoorY = 240f,
+            x = 2656f, y = 320f,
+            waypoints = listOf(2512f to 320f, 2880f to 320f, 2880f to 416f, 2512f to 416f),
+            homeDoorX = 2880f, homeDoorY = 288f,
             homeName = "Grand Royal Forge",
             walkSpeed = 24f,
             dayLines = listOf(
@@ -833,100 +884,101 @@ class CityLifeController(
             name = "Hilda",
             title = "Foundry Assayer",
             species = CitizenSpecies.DWARF,
-            x = 2512f, y = 784f,
-            waypoints = listOf(2240f to 784f, 2768f to 784f, 2512f to 592f),
-            homeDoorX = 2416f, homeDoorY = 784f,
-            homeName = "Smithy Row Townhouses",
+            x = 2496f, y = 768f,
+            waypoints = listOf(2304f to 768f, 2816f to 768f, 2560f to 416f, 2368f to 352f),
+            homeDoorX = 2720f, homeDoorY = 704f,
+            homeName = "Sunlit Annex",
             tintHex = 0xFFFFD8C4L,
             walkSpeed = 23f,
             dayLines = listOf(
-                "The burning braziers on the north canal bridge never go out, even in drizzle.",
-                "Every silver coin stamped in the capital passes by Smithy Row first."
+                "The burning braziers on the northeast canal bridge never go out, even in drizzle.",
+                "Every silver coin stamped in the capital passes by the Sunlit Merchant Hall first."
             ),
             duskLines = listOf(
-                "Shutting the ledger book—home to Smithy Row for warm porridge!"
+                "Shutting the ledger book—home to the Sunlit Annex for warm porridge!"
             )
         ),
 
-        // === SW BAKERY VILLAGE ===
+        // === #13 SW BAKERY VILLAGE (south of Horizontal Canal) ===
         AmbientCitizen(
             id = "cit_human_greta",
             name = "Greta",
             title = "Village Baker",
             species = CitizenSpecies.HUMAN_FEMALE,
-            x = 416f, y = 1552f,
-            waypoints = listOf(192f to 1552f, 688f to 1552f, 688f to 1648f, 384f to 1648f),
-            homeDoorX = 144f, homeDoorY = 1552f,
+            x = 320f, y = 1792f,
+            waypoints = listOf(160f to 1792f, 640f to 1792f, 640f to 1856f, 160f to 1856f),
+            homeDoorX = 128f, homeDoorY = 1856f,
             homeName = "Golden Crust Bakehouse",
             tintHex = 0xFFFFF0D4L,
             walkSpeed = 24f,
             dayLines = listOf(
                 "Smell that? Fresh butter brioche just out of the brick ovens!",
-                "We weave our own thatched roofs here in Bakery Village—keeps the rain drumming softly."
+                "We weave our own thatched roofs here in Bakery Village—keeps the canal breeze cozy."
             ),
             duskLines = listOf(
                 "Time to sweep the flour and bolt the bakehouse door until dawn!"
             )
         ),
 
-        // === SE CYPRESS TERRACE ===
+        // === EASTERN CYPRESS PROMENADE ===
         AmbientCitizen(
             id = "cit_elf_faelan",
             name = "Faelan",
             title = "Garden Harpist",
             species = CitizenSpecies.ELF,
-            x = 2528f, y = 1280f,
-            waypoints = listOf(2496f to 1168f, 2624f to 1328f, 2496f to 1456f, 2368f to 1168f),
-            homeDoorX = 2384f, homeDoorY = 1008f,
-            homeName = "Golden Fascia Pavilion",
+            x = 2368f, y = 1136f,
+            waypoints = listOf(2368f to 960f, 2368f to 1344f, 2176f to 1344f, 2176f to 960f),
+            homeDoorX = 2912f, homeDoorY = 1056f,
+            homeName = "East Gate Tavern",
             tintHex = 0xFFE4FFE8L,
             walkSpeed = 26f,
             dayLines = listOf(
-                "The twin angel statues here on Cypress Terrace are the quietest spot in the whole capital.",
-                "The travelling dragon carriage stops just north of this square on the Grand Boulevard."
+                "The symmetrical cypress colonnades here on the east plaza frame the sunrise like palace pillars.",
+                "The travelling dragon carriage rolls straight down this boulevard between both city gates."
             ),
             duskLines = listOf(
-                "The evening dew settles on harp strings. Retiring inside the Golden Fascia Pavilion."
+                "Evening dew settles on harp strings. Heading to East Gate Tavern for the night."
             )
         ),
+        // === #14 SE CYPRESS TERRACE (south of Horizontal Canal) ===
         AmbientCitizen(
             id = "cit_elf_neris",
             name = "Neris",
             title = "Silk Dyer",
             species = CitizenSpecies.ELF,
-            x = 2688f, y = 1648f,
-            waypoints = listOf(2288f to 1648f, 2768f to 1648f, 2528f to 1568f),
-            homeDoorX = 2640f, homeDoorY = 1648f,
-            homeName = "Gardener's Cottage",
+            x = 2624f, y = 1792f,
+            waypoints = listOf(2112f to 1792f, 2816f to 1792f, 2816f to 1856f, 2112f to 1856f),
+            homeDoorX = 2624f, homeDoorY = 1984f,
+            homeName = "Cypress Terrace Hall",
             tintHex = 0xFFFCE6FFL,
             walkSpeed = 25f,
             dayLines = listOf(
-                "Follow the southern bridge across the canal to see the waterfall sluice—it's gorgeous!",
+                "The white marble gazebo overlooking the south canal is the calmest spot in all of Lugunica!",
                 "Rose petals from the terrace florist make the richest crimson dye."
             ),
             duskLines = listOf(
-                "Folding the silk bolts indoors before nightfall—sweet dreams, stranger."
+                "Folding the silk bolts indoors at Cypress Terrace Hall before nightfall."
             )
         ),
 
-        // === SOUTH CANAL WHARF & GRAND BOULEVARD ===
+        // === SOUTH CANAL WHARF PARK ===
         AmbientCitizen(
             id = "cit_lizard_sokka",
             name = "Vexx",
             title = "Canal Dockhand",
             species = CitizenSpecies.LIZARDMAN,
-            x = 1536f, y = 1648f,
-            waypoints = listOf(1248f to 1648f, 1856f to 1648f, 1536f to 1968f, 1536f to 1648f),
-            homeDoorX = 752f, homeDoorY = 1616f,
-            homeName = "Warm Hearth Café",
+            x = 1536f, y = 1792f,
+            waypoints = listOf(1184f to 1792f, 1888f to 1792f, 1536f to 1984f, 1536f to 1792f),
+            homeDoorX = 304f, homeDoorY = 1984f,
+            homeName = "Warm Hearth Bakery",
             tintHex = 0xFFD0ECE8L,
             walkSpeed = 28f,
             dayLines = listOf(
-                "Barges bring timber and spices down both canals. Best fish skewers are right by the wharf!",
-                "Us lizardfolk don't mind the drizzle one bit—keeps the scales glossy."
+                "Barges glide right beneath the Grand South Bridge! Best honey pastries are west in Bakery Village.",
+                "Us lizardfolk don't mind the canal mist one bit—keeps the scales glossy."
             ),
             duskLines = listOf(
-                "Heading west along the promenade to Warm Hearth Café for a hot bowl of broth."
+                "Heading west along the waterfront to Warm Hearth Bakery for a hot bowl of broth."
             )
         )
     )
@@ -941,7 +993,7 @@ class CityLifeController(
             directionX = 1f,
             speed = 46f,
             stopXs = listOf(768f, 1472f, 2480f),
-            lastStopIndex = 0 // Already passed Monument Sq., rolling right into Central Fountain Plaza!
+            lastStopIndex = 0
         ),
         TradeCarriage(
             id = "carriage_gaston",
@@ -961,24 +1013,50 @@ class CityLifeController(
             name = "Pip",
             x = 1712f, y = 1136f,
             homeX = 1712f, homeY = 1136f,
-            roamPoints = listOf(1712f to 1056f, 1696f to 1296f, 1360f to 1280f, 1360f to 1024f),
+            roamPoints = listOf(1712f to 1024f, 1696f to 1296f, 1360f to 1280f, 1360f to 1024f),
             cooldownTimer = 9f
         ),
         PickpocketKid(
             id = "kid_squeak",
             name = "Squeak",
-            x = 896f, y = 1072f,
-            homeX = 896f, homeY = 1072f,
-            roamPoints = listOf(688f to 1056f, 944f to 1056f, 944f to 1216f, 688f to 1216f),
+            x = 896f, y = 1136f,
+            homeX = 896f, homeY = 1136f,
+            roamPoints = listOf(640f to 1136f, 960f to 1136f, 960f to 1216f, 640f to 1216f),
             cooldownTimer = 14f
         ),
         PickpocketKid(
             id = "kid_titch",
             name = "Titch",
-            x = 2400f, y = 1168f,
-            homeX = 2400f, homeY = 1168f,
-            roamPoints = listOf(2288f to 1152f, 2688f to 1152f, 2528f to 1424f, 2320f to 1424f),
+            x = 2240f, y = 1136f,
+            homeX = 2240f, homeY = 1136f,
+            roamPoints = listOf(2176f to 1136f, 2560f to 1136f, 2560f to 1344f, 2176f to 1344f),
             cooldownTimer = 16f
         )
     )
+
+    private fun buildInitialSkyCreatures(night: Boolean): List<SkyCreature> {
+        val baseSpd = if (night) 76f else 54f
+        val seeds = listOf(
+            // Flock circling near Central Fountain Plaza & Royal Selection Board (visible immediately at spawn!)
+            SkyCreature("sky_0", night, 1380f, 1020f, baseSpd, -14f, 0.2f, 1.05f),
+            SkyCreature("sky_1", night, 1445f, 1065f, baseSpd * 1.05f, -12f, 1.4f, 0.95f),
+            SkyCreature("sky_2", night, 1620f, 1140f, -baseSpd * 0.95f, -10f, 2.3f, 1.00f),
+            SkyCreature("sky_3", night, 1695f, 1190f, -baseSpd * 0.90f, -12f, 3.1f, 0.92f),
+            // Royal Palace Gardens & Grand Staircase
+            SkyCreature("sky_4", night, 1180f, 440f, baseSpd * 1.12f, 8f, 0.8f, 1.08f),
+            SkyCreature("sky_5", night, 1840f, 480f, -baseSpd * 1.08f, 10f, 2.0f, 0.98f),
+            // Monument Square & West District
+            SkyCreature("sky_6", night, 640f, 880f, baseSpd * 0.94f, -18f, 1.1f, 1.00f),
+            SkyCreature("sky_7", night, 710f, 920f, baseSpd * 0.98f, -15f, 2.6f, 0.90f),
+            SkyCreature("sky_8", night, 420f, 1280f, -baseSpd * 1.04f, 14f, 3.7f, 1.02f),
+            // Eastern Promenade & Merchant Hall
+            SkyCreature("sky_9", night, 2320f, 780f, baseSpd * 1.08f, 12f, 0.5f, 1.04f),
+            SkyCreature("sky_10", night, 2410f, 825f, baseSpd * 1.02f, 10f, 1.9f, 0.96f),
+            SkyCreature("sky_11", night, 2680f, 1160f, -baseSpd * 1.15f, -16f, 4.1f, 1.00f),
+            // South Canal & Waterfront Park
+            SkyCreature("sky_12", night, 1260f, 1740f, baseSpd * 0.92f, -11f, 2.8f, 1.06f),
+            SkyCreature("sky_13", night, 2060f, 1810f, -baseSpd * 0.98f, -9f, 4.7f, 0.95f)
+        )
+        return seeds
+    }
 }

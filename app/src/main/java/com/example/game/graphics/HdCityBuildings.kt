@@ -29,7 +29,7 @@ object HdCityBuildings {
     private const val WIN_DARK = 0xFF2C3448.toInt()
     private const val WIN_BLUE = 0xFF3B4F73.toInt()
 
-    fun isCityAsset(type: PropType): Boolean = when (type) {
+    fun isCityAsset(type: PropType, variant: Int = 0): Boolean = when (type) {
         PropType.BUILDING_TERRACOTTA_TAVERN,
         PropType.BUILDING_SLATE_GUILD,
         PropType.BUILDING_CATHEDRAL_KEEP,
@@ -42,23 +42,39 @@ object HdCityBuildings {
         PropType.BUILDING_BROWN_COTTAGE,
         PropType.BUILDING_ARCH_GATEHOUSE,
         PropType.BUILDING_CLOCK_SPIRE,
+        PropType.BUILDING_ROYAL_PALACE,
+        PropType.BUILDING_GAZEBO_BLUE,
+        PropType.FOUNTAIN_PLAZA,
         PropType.STALL_CARAVAN_WAGON,
         PropType.STALL_CANVAS_BOOTH,
         PropType.STALL_ARMORY_TENT,
         PropType.STALL_FLORIST_CANOPY,
+        PropType.STALL_APPA_WAGON,
+        PropType.STALL_TEA_PINK,
+        PropType.STALL_AWNING_ORANGE,
+        PropType.STATUE_WINGED,
+        PropType.STATUE_LION,
+        PropType.ROYAL_BANNER_BLUE,
+        PropType.STONE_BALUSTRADE,
+        PropType.FLOWERBED_RECT,
+        PropType.GATE_ARCH_PIER,
         PropType.WISHING_WELL,
         PropType.TREE_PINE,
         PropType.TREE_CYPRESS,
         PropType.IRON_STREETLAMP,
         PropType.BRAZIER_PILLAR,
         PropType.HAY_WOODPILE -> true
+        PropType.NOTICE_BOARD -> variant >= 1
         else -> false
     }
 
     fun isAnimatedCityAsset(type: PropType): Boolean =
-        type == PropType.BUILDING_BLACKSMITH_FORGE || type == PropType.BRAZIER_PILLAR
+        type == PropType.BUILDING_BLACKSMITH_FORGE ||
+            type == PropType.BRAZIER_PILLAR ||
+            type == PropType.FOUNTAIN_PLAZA ||
+            type == PropType.ROYAL_BANNER_BLUE
 
-    fun renderCityProp(type: PropType, animFrame: Int = 0): Bitmap {
+    fun renderCityProp(type: PropType, animFrame: Int = 0, variant: Int = 0): Bitmap {
         val f = animFrame % 4
         return when (type) {
             PropType.BUILDING_TERRACOTTA_TAVERN -> renderTerracottaTavern()
@@ -73,10 +89,23 @@ object HdCityBuildings {
             PropType.BUILDING_BROWN_COTTAGE -> renderBrownCottage()
             PropType.BUILDING_ARCH_GATEHOUSE -> renderArchGatehouse()
             PropType.BUILDING_CLOCK_SPIRE -> renderClockSpire()
+            PropType.BUILDING_ROYAL_PALACE -> renderRoyalPalace()
+            PropType.BUILDING_GAZEBO_BLUE -> renderGazeboBlue(variant)
+            PropType.FOUNTAIN_PLAZA -> renderCentralAngelFountain(f)
             PropType.STALL_CARAVAN_WAGON -> renderCaravanWagon()
-            PropType.STALL_CANVAS_BOOTH -> renderCanvasBooth()
+            PropType.STALL_CANVAS_BOOTH -> renderCanvasBooth(variant)
             PropType.STALL_ARMORY_TENT -> renderArmoryTent()
             PropType.STALL_FLORIST_CANOPY -> renderFloristCanopy()
+            PropType.STALL_APPA_WAGON -> renderAppaWagon()
+            PropType.STALL_TEA_PINK -> renderPinkTeaStall()
+            PropType.STALL_AWNING_ORANGE -> renderOrangeStoreAwning()
+            PropType.STATUE_WINGED -> renderWingedStatue()
+            PropType.STATUE_LION -> renderLionStatue()
+            PropType.ROYAL_BANNER_BLUE -> renderRoyalBannerBlue(variant, f)
+            PropType.STONE_BALUSTRADE -> renderStoneBalustrade()
+            PropType.FLOWERBED_RECT -> renderFlowerbedRect(variant)
+            PropType.GATE_ARCH_PIER -> renderGateArchPier()
+            PropType.NOTICE_BOARD -> renderRoyalNoticeBoard()
             PropType.WISHING_WELL -> renderWishingWell()
             PropType.TREE_PINE -> renderPineTree()
             PropType.TREE_CYPRESS -> renderCypressTree()
@@ -956,29 +985,37 @@ object HdCityBuildings {
         return b
     }
 
-    private fun renderCanvasBooth(): Bitmap {
-        val (b, c) = newBmp(104, 84)
+    private fun renderCanvasBooth(variant: Int): Bitmap {
+        val (b, c) = newBmp(108, 88)
         val p = paint()
-        // Rear & front wooden support posts
-        rect(c, p, 12, 18, 5, 58, TIMBER_DARK)
-        rect(c, p, 87, 18, 5, 58, TIMBER_DARK)
-        // Warm tan pleated sloped canvas awning (Ref 4)
-        boxed(c, p, 8, 8, 88, 34, 0xFFD6BA88.toInt(), INK)
-        for (sx in 12 until 92 step 8) {
-            rect(c, p, sx, 10, 4, 30, 0xFFEAD4A8.toInt())
-            rect(c, p, sx + 4, 10, 4, 30, 0xFFB89660.toInt())
+        // Crisp Red & Cream striped market booth (variant 0: #9 Tailor & #10 Central Stall)
+        // or Navy Blue & Cream (variant 1: Canal Wharf Provisions)
+        val isBlue = variant == 1
+        val stripeMain = if (isBlue) 0xFF2D5C96.toInt() else 0xFFC9343E.toInt()
+        val stripeShade = if (isBlue) 0xFF1D3F6B.toInt() else 0xFF8C1E26.toInt()
+        val stripeCream = 0xFFF8F0E2.toInt()
+        val creamShade = 0xFFD9CDB8.toInt()
+
+        rect(c, p, 12, 22, 5, 58, TIMBER_DARK)
+        rect(c, p, 91, 22, 5, 58, TIMBER_DARK)
+        // Striped sloped canopy awning
+        boxed(c, p, 8, 8, 92, 34, stripeCream, INK)
+        for (sx in 10 until 98 step 10) {
+            val isMain = ((sx - 10) / 10) % 2 == 0
+            rect(c, p, sx, 9, 9, 28, if (isMain) stripeMain else stripeCream)
+            rect(c, p, sx, 36, 9, 5, if (isMain) stripeShade else creamShade)
         }
-        rect(c, p, 8, 38, 88, 4, 0xFF9C7B48.toInt())
-        // Counter table
-        boxed(c, p, 10, 52, 84, 24, 0xFF7D532E.toInt(), INK)
-        rect(c, p, 11, 53, 82, 5, 0xFFA87645.toInt())
-        // Wares: folded silk bolts, loaves, glowing vials & sacks
-        boxed(c, p, 16, 44, 16, 9, 0xFF3A75A8.toInt(), INK)
-        boxed(c, p, 19, 39, 12, 6, 0xFFC94456.toInt(), INK)
-        boxed(c, p, 40, 45, 14, 8, 0xFFE6AC4E.toInt(), INK)
-        boxed(c, p, 60, 43, 6, 10, 0xFF5CD6E8.toInt(), INK)
-        boxed(c, p, 68, 44, 6, 9, 0xFFD96BF0.toInt(), INK)
-        boxed(c, p, 78, 44, 10, 9, 0xFFE0C896.toInt(), INK)
+        // Dark oak market counter
+        boxed(c, p, 10, 52, 88, 28, 0xFF7D532E.toInt(), INK)
+        rect(c, p, 11, 53, 86, 5, 0xFFA87645.toInt())
+        rect(c, p, 14, 62, 80, 14, 0xFF5C3A1E.toInt())
+        // Display wares: rolled silk bolts, porcelain wares, spice jars & baskets
+        boxed(c, p, 16, 44, 18, 9, if (isBlue) 0xFF4CA8D8.toInt() else 0xFF3A75A8.toInt(), INK)
+        boxed(c, p, 20, 39, 14, 6, 0xFFE6AC4E.toInt(), INK)
+        boxed(c, p, 40, 45, 16, 8, 0xFFD96B90.toInt(), INK)
+        boxed(c, p, 62, 43, 8, 10, 0xFF5CD6E8.toInt(), INK)
+        boxed(c, p, 72, 44, 8, 9, 0xFFFFCA58.toInt(), INK)
+        boxed(c, p, 83, 44, 11, 9, 0xFFE0C896.toInt(), INK)
         return b
     }
 
@@ -1183,6 +1220,578 @@ object HdCityBuildings {
                 rect(c, p, lx + 2, ly + 2, 3, 3, 0xFFD1A470.toInt())
             }
         }
+        return b
+    }
+
+    // -------------------------------------------------------------------------
+    // ROYAL CAPITAL REFERENCE LANDMARK RENDERERS
+    // -------------------------------------------------------------------------
+
+    /**
+     * #1 Grand Lugunica Royal Palace facade (white marble, gold pediments, twin blue-spired turrets, 4 blue crest banners)
+     */
+    private fun renderRoyalPalace(): Bitmap {
+        val (b, c) = newBmp(280, 184)
+        val p = paint()
+        val marble = 0xFFEFE9DC.toInt()
+        val marbleHi = 0xFFFAF6EC.toInt()
+        val marbleSh = 0xFFC7BFB0.toInt()
+        val gold = 0xFFE6BE53.toInt()
+        val goldHi = 0xFFFFE58F.toInt()
+        val goldSh = 0xFFB08428.toInt()
+        val blueRoof = 0xFF2E5C94.toInt()
+        val blueRoofHi = 0xFF538AC9.toInt()
+        val blueRoofSh = 0xFF1B3A63.toInt()
+
+        // Main wide palace wings (left & right)
+        drawStoneWall(c, p, 14, 52, 252, 122, marble, marbleHi, marbleSh, 0xFF7D7468.toInt(), 14, 8)
+        // Roof parapet & crenellations across upper terrace
+        boxed(c, p, 12, 46, 256, 8, marbleHi, INK)
+        rect(c, p, 14, 50, 252, 3, gold)
+
+        // Upper-story tall palace arched windows
+        for (wx in listOf(28, 52, 214, 238)) {
+            boxed(c, p, wx, 64, 14, 28, 0xFF2B3554.toInt(), INK)
+            rect(c, p, wx + 2, 66, 10, 12, 0xFF4F78B8.toInt())
+            rect(c, p, wx + 6, 65, 2, 26, gold)
+            rect(c, p, wx + 2, 78, 10, 2, gold)
+            boxed(c, p, wx - 2, 62, 18, 4, goldHi, INK)
+        }
+        // Lower-story arched palace windows
+        for (wx in listOf(28, 52, 214, 238)) {
+            boxed(c, p, wx, 114, 14, 34, 0xFF2B3554.toInt(), INK)
+            rect(c, p, wx + 2, 116, 10, 18, 0xFF5888CC.toInt())
+            rect(c, p, wx + 6, 115, 2, 32, gold)
+        }
+
+        // Twin cylindrical blue-capped palace flanking turrets (x=76 and x=204)
+        for (tcx in listOf(84, 196)) {
+            for (sy in 48..172) {
+                val hw = 18
+                for (sx in (tcx - hw)..(tcx + hw)) {
+                    val edge = abs(sx - tcx)
+                    val col = when {
+                        edge == hw -> INK
+                        sx < tcx - 6 -> marbleHi
+                        sx < tcx + 5 -> marble
+                        else -> marbleSh
+                    }
+                    rect(c, p, sx, sy, 1, 1, col)
+                }
+            }
+            // Gold trim bands
+            rect(c, p, tcx - 18, 92, 36, 3, gold)
+            rect(c, p, tcx - 18, 134, 36, 3, gold)
+            // Narrow royal turret windows
+            boxed(c, p, tcx - 4, 66, 8, 18, 0xFF283454.toInt(), gold)
+            boxed(c, p, tcx - 4, 106, 8, 18, 0xFF283454.toInt(), gold)
+            // Conical royal blue turret spire
+            for (i in 0..42) {
+                val hw = ((i + 2) * 23) / 42
+                for (sx in (tcx - hw)..(tcx + hw)) {
+                    val edge = abs(sx - tcx)
+                    val col = when {
+                        edge == hw -> INK
+                        i % 7 == 6 -> blueRoofSh
+                        sx < tcx - 3 -> blueRoofHi
+                        sx < tcx + 6 -> blueRoof
+                        else -> blueRoofSh
+                    }
+                    rect(c, p, sx, 6 + i, 1, 1, col)
+                }
+            }
+            rect(c, p, tcx - 1, 0, 2, 7, goldHi)
+        }
+
+        // Central grand royal entrance pavilion & golden gable pediment
+        drawStoneWall(c, p, 102, 42, 76, 132, marbleHi, 0xFFFFFFFF.toInt(), marble, 0xFF8A8070.toInt(), 12, 8)
+        for (i in 0..26) {
+            val hw = (i * 42) / 26 + 2
+            rect(c, p, 140 - hw, 16 + i, hw * 2, 1, if (i < 4) goldHi else gold)
+            if (hw > 8 && i > 5) {
+                rect(c, p, 140 - hw + 6, 16 + i, (hw - 6) * 2, 1, marbleHi)
+            }
+            rect(c, p, 140 - hw - 1, 16 + i, 1, 1, INK)
+            rect(c, p, 140 + hw, 16 + i, 1, 1, INK)
+        }
+        // Central Lugunica crest medallion inside pediment
+        boxed(c, p, 134, 28, 12, 12, blueRoof, gold)
+        rect(c, p, 138, 31, 4, 6, goldHi)
+        // Twin central rose/tall arched gallery windows above main portal
+        boxed(c, p, 114, 52, 52, 34, goldSh, INK)
+        rect(c, p, 118, 56, 44, 26, 0xFF283456.toInt())
+        rect(c, p, 122, 58, 16, 22, 0xFF5386CC.toInt())
+        rect(c, p, 142, 58, 16, 22, 0xFF5386CC.toInt())
+        rect(c, p, 138, 56, 4, 26, gold)
+        // Grand gilded royal palace archway doors at staircase head
+        boxed(c, p, 116, 104, 48, 70, gold, INK)
+        drawDoor(c, p, 121, 109, 19, 63, 0xFF5C3A21.toInt(), arched = true)
+        drawDoor(c, p, 140, 109, 19, 63, 0xFF4F311B.toInt(), arched = true)
+        rect(c, p, 114, 100, 52, 5, goldHi)
+
+        // 4 Signature Hanging Royal Blue Heraldic Banners on facade
+        for (bx in listOf(72, 104, 166, 198)) {
+            rect(c, p, bx - 1, 114, 14, 3, gold)
+            boxed(c, p, bx, 117, 12, 36, 0xFF244985.toInt(), INK)
+            rect(c, p, bx + 2, 119, 8, 28, 0xFF3366B8.toInt())
+            // Gold trim + white crest diamond
+            rect(c, p, bx + 4, 125, 4, 10, 0xFFFFE58F.toInt())
+            rect(c, p, bx + 2, 153, 8, 4, 0xFF244985.toInt())
+        }
+
+        // Wide stepped marble palace plinth base
+        boxed(c, p, 10, 170, 260, 10, 0xFFD9D0BE.toInt(), INK)
+        return b
+    }
+
+    /**
+     * #1/#14 White-pillar blue-domed Royal Gazebo (variant 0: NW Garden pavilion, variant 1: SE Lakeside Rotunda #14)
+     */
+    private fun renderGazeboBlue(variant: Int): Bitmap {
+        val isLarge = variant == 1
+        val w = if (isLarge) 108 else 76
+        val h = if (isLarge) 124 else 88
+        val (b, c) = newBmp(w, h)
+        val p = paint()
+        val cx = w / 2
+        val domeR = if (isLarge) 38 else 26
+        val domeH = if (isLarge) 40 else 28
+        val baseY = h - 10
+        val pillarTopY = if (isLarge) 54 else 38
+        val pillarH = baseY - pillarTopY - 8
+
+        // Stepped circular white limestone dais
+        boxed(c, p, cx - domeR - 4, baseY - 6, (domeR + 4) * 2, 10, 0xFFD6D0C4.toInt(), INK)
+        boxed(c, p, cx - domeR + 2, baseY - 12, (domeR - 2) * 2, 7, 0xFFECE6DA.toInt(), INK)
+
+        // Four sculpted classical marble columns + subtle stone balustrade
+        val colOffsets = if (isLarge) listOf(-30, -11, 11, 30) else listOf(-18, -6, 6, 18)
+        for (dx in colOffsets) {
+            boxed(c, p, cx + dx - 3, pillarTopY, 6, pillarH, 0xFFEBE5D8.toInt(), INK)
+            rect(c, p, cx + dx - 1, pillarTopY + 2, 2, pillarH - 4, 0xFFFFFFFF.toInt())
+            boxed(c, p, cx + dx - 4, pillarTopY, 8, 4, 0xFFD4CCBC.toInt(), INK)
+        }
+        // Decorative entablature cornice beam
+        boxed(c, p, cx - domeR, pillarTopY - 6, domeR * 2, 8, 0xFFF2ECE0.toInt(), INK)
+        rect(c, p, cx - domeR + 2, pillarTopY - 2, domeR * 2 - 4, 2, 0xFFE5C158.toInt())
+
+        // Blue scalloped cupola dome
+        val domeTop = pillarTopY - 6 - domeH
+        for (i in 0 until domeH) {
+            val t = i.toFloat() / domeH.coerceAtLeast(1)
+            val hw = (kotlin.math.sin(t * (Math.PI * 0.52)) * domeR).toInt().coerceAtLeast(2)
+            for (sx in (cx - hw)..(cx + hw)) {
+                val edge = abs(sx - cx)
+                val rib = ((sx - cx) % 10 == 0)
+                val col = when {
+                    edge == hw -> INK
+                    rib -> 0xFF1D365E.toInt()
+                    sx < cx - hw / 4 -> 0xFF5C8CD1.toInt()
+                    sx < cx + hw / 3 -> 0xFF3964A3.toInt()
+                    else -> 0xFF244375.toInt()
+                }
+                rect(c, p, sx, domeTop + i, 1, 1, col)
+            }
+        }
+        // Golden spire finial
+        rect(c, p, cx - 1, domeTop - 12, 3, 13, 0xFFE6BE53.toInt())
+        boxed(c, p, cx - 3, domeTop - 5, 7, 4, 0xFFFFE58F.toInt(), INK)
+        return b
+    }
+
+    /**
+     * Grand Central Angel Fountain (white marble circular basin, turquoise water, winged angel centerpiece, 4 animated water arcs)
+     */
+    private fun renderCentralAngelFountain(f: Int): Bitmap {
+        val (b, c) = newBmp(200, 176)
+        val p = paint()
+        val cx = 100
+        val cy = 114
+        val ink = INK
+
+        // Outer circular stepped marble dais & basin coping
+        fun drawEllipse(ecX: Int, ecY: Int, rx: Int, ry: Int, col: Int, rim: Int? = null) {
+            for (dy in -ry..ry) {
+                for (dx in -rx..rx) {
+                    val v = (dx * dx).toFloat() / (rx * rx) + (dy * dy).toFloat() / (ry * ry)
+                    if (v <= 1f) {
+                        val isRim = rim != null && v >= 0.88f
+                        rect(c, p, ecX + dx, ecY + dy, 1, 1, if (isRim) rim!! else col)
+                    }
+                }
+            }
+        }
+
+        // Soft cast ground shadow
+        drawEllipse(cx, cy + 12, 86, 48, 0x440D0914)
+        // Outer white-cream carved stone basin wall + rim
+        drawEllipse(cx, cy + 4, 82, 46, 0xFFB8B2A6.toInt(), ink)
+        drawEllipse(cx, cy - 2, 80, 44, 0xFFEBE4D5.toInt(), ink)
+        drawEllipse(cx, cy - 4, 74, 39, 0xFFF7F2E6.toInt())
+
+        // Sparkling turquoise fountain water pool
+        drawEllipse(cx, cy - 2, 68, 35, 0xFF1F6396.toInt())
+        drawEllipse(cx, cy - 1, 64, 32, 0xFF3393CC.toInt())
+        drawEllipse(cx, cy - 1, 52 + (f % 2) * 3, 25 + (f % 2), 0xFF4BB5E8.toInt())
+        drawEllipse(cx, cy - 1, 36 + ((f + 1) % 3) * 2, 17 + ((f + 1) % 3), 0x888FE6FF.toInt())
+
+        // 4 small stone rim lanterns/finials around cardinal diagonals
+        for ((fx, fy) in listOf(cx - 56 to cy + 20, cx + 56 to cy + 20, cx - 54 to cy - 24, cx + 54 to cy - 24)) {
+            boxed(c, p, fx - 5, fy - 7, 10, 14, 0xFFE6DFD0.toInt(), ink)
+            rect(c, p, fx - 3, fy - 9, 6, 4, 0xFFF7F2E6.toInt())
+        }
+
+        // Central carved stone pedestal + middle water bowl
+        drawEllipse(cx, cy - 8, 22, 12, 0xFFD9D2C4.toInt(), ink)
+        boxed(c, p, cx - 10, cy - 36, 20, 28, 0xFFDCD5C7.toInt(), ink)
+        rect(c, p, cx - 6, cy - 35, 5, 26, 0xFFF5EFE3.toInt())
+        drawEllipse(cx, cy - 36, 28, 12, 0xFFEBE4D5.toInt(), ink)
+        drawEllipse(cx, cy - 38, 22, 8, 0xFF4FB8EB.toInt())
+
+        // White marble Winged Angel centerpiece holding golden-marble chalice/spear
+        // Sweeping carved wings
+        for (side in listOf(-1, 1)) {
+            for (k in 0..16) {
+                val wx = cx + side * (5 + k)
+                val wy = cy - 70 - (k * 6) / 10
+                rect(c, p, wx - 1, wy, 3, 14 - k / 2, 0xFFEAE4D7.toInt())
+                rect(c, p, wx, wy, 2, 8 - k / 3, 0xFFFFFFFF.toInt())
+            }
+        }
+        // Draped angel robe, torso, head & halo crest
+        boxed(c, p, cx - 6, cy - 68, 12, 26, 0xFFF4EFE4.toInt(), ink)
+        rect(c, p, cx - 4, cy - 66, 4, 22, 0xFFFFFFFF.toInt())
+        boxed(c, p, cx - 5, cy - 80, 10, 11, 0xFFF7F3EA.toInt(), ink)
+        // Elevated fountain urn / crest spray jet
+        boxed(c, p, cx - 4, cy - 90, 8, 9, 0xFFE6BE53.toInt(), ink)
+
+        // 4 Animated glistening water arcs splashing into lower basin
+        val frameShift = (f % 4)
+        for (side in listOf(-1, 1)) {
+            for (step in 0..14) {
+                val wx = cx + side * (10 + step * 3)
+                val wy = (cy - 44) + (step * step) / 4 + if ((step + frameShift) % 3 == 0) -1 else 0
+                rect(c, p, wx, wy, 2, 2, 0xFFB8F2FF.toInt())
+                if ((step + frameShift) % 2 == 0) {
+                    rect(c, p, wx + side, wy + 1, 2, 2, 0xFFFFFFFF.toInt())
+                }
+            }
+            // Splash foam ring where jet lands in water
+            val splashX = cx + side * 48
+            val splashY = cy + 6
+            rect(c, p, splashX - 5 - (f % 2) * 2, splashY, 10 + (f % 2) * 4, 2, 0xFFE0FAFF.toInt())
+        }
+        return b
+    }
+
+    /**
+     * Monument Square Iconic Winged Royal Statue on multi-tiered stone dais
+     */
+    private fun renderWingedStatue(): Bitmap {
+        val (b, c) = newBmp(96, 136)
+        val p = paint()
+        val cx = 48
+        // 3 stepped stone pedestal tiers
+        boxed(c, p, 12, 114, 72, 16, 0xFFA3A7AD.toInt(), INK)
+        rect(c, p, 14, 115, 68, 3, 0xFFD4D8DE.toInt())
+        boxed(c, p, 20, 100, 56, 16, 0xFFB6BAC0.toInt(), INK)
+        rect(c, p, 22, 101, 52, 3, 0xFFE3E6EC.toInt())
+        boxed(c, p, 28, 76, 40, 26, 0xFFC8CCD2.toInt(), INK)
+        rect(c, p, 30, 78, 12, 22, 0xFFE8ECEF.toInt())
+        // Carved shield emblem on pedestal
+        boxed(c, p, 42, 82, 12, 14, 0xFF9096A0.toInt(), INK)
+        rect(c, p, 45, 85, 6, 8, 0xFFE5C158.toInt())
+
+        // Sweeping angelic marble wings
+        for (side in listOf(-1, 1)) {
+            for (k in 0..24) {
+                val wx = cx + side * (5 + k)
+                val wy = 24 - (k * 4) / 6 + (k / 8)
+                val fh = (28 - k * 0.7f).toInt().coerceAtLeast(4)
+                rect(c, p, wx - 1, wy, 3, fh, if (k % 3 == 0) 0xFFCFD4DC.toInt() else 0xFFF2F5F8.toInt())
+                if (k == 24 || k == 0) rect(c, p, wx, wy, 1, fh, INK)
+            }
+        }
+        // Standing winged Valkyrie / angel figure in sculpted drapery
+        boxed(c, p, cx - 8, 42, 16, 36, 0xFFEAECEF.toInt(), INK)
+        rect(c, p, cx - 6, 44, 6, 32, 0xFFFFFFFF.toInt())
+        boxed(c, p, cx - 6, 28, 12, 13, 0xFFF2F4F7.toInt(), INK)
+        // Golden/silver upright royal lance held in right hand
+        rect(c, p, cx + 12, 12, 2, 64, 0xFF7D8591.toInt())
+        rect(c, p, cx + 11, 6, 4, 8, 0xFFEAECEF.toInt())
+        return b
+    }
+
+    /**
+     * Guardian Lion Statue on stone plinth flanking the Central Plaza spawn
+     */
+    private fun renderLionStatue(): Bitmap {
+        val (b, c) = newBmp(64, 72)
+        val p = paint()
+        val cx = 32
+        // Stone plinth
+        boxed(c, p, 12, 54, 40, 14, 0xFFB0AAA0.toInt(), INK)
+        boxed(c, p, 16, 48, 32, 8, 0xFFD9D3C7.toInt(), INK)
+        // Seated cream-marble guardian lion body + proud mane
+        boxed(c, p, 19, 28, 24, 21, 0xFFE6E0D3.toInt(), INK)
+        rect(c, p, 21, 30, 8, 17, 0xFFF7F2E6.toInt())
+        // Front paws
+        boxed(c, p, 18, 41, 7, 8, 0xFFF5EFE3.toInt(), INK)
+        boxed(c, p, 35, 41, 7, 8, 0xFFE0D9CC.toInt(), INK)
+        // Sculpted lion mane & head
+        boxed(c, p, cx - 10, 14, 18, 18, 0xFFD4CCB8.toInt(), INK)
+        boxed(c, p, cx - 7, 17, 12, 11, 0xFFF7F2E6.toInt(), INK)
+        rect(c, p, cx - 4, 21, 2, 2, 0xFF474A54.toInt())
+        rect(c, p, cx + 1, 21, 2, 2, 0xFF474A54.toInt())
+        // Royal shield held under paw
+        boxed(c, p, cx + 2, 34, 10, 12, 0xFF8C929E.toInt(), INK)
+        rect(c, p, cx + 5, 37, 4, 6, 0xFFE5C158.toInt())
+        return b
+    }
+
+    /**
+     * #11 Kadomon's Ornate Crimson-and-Gold Appa Merchant Wagon
+     */
+    private fun renderAppaWagon(): Bitmap {
+        val (b, c) = newBmp(120, 112)
+        val p = paint()
+        val crimson = 0xFFB82430.toInt()
+        val crimsonHi = 0xFFE33E4A.toInt()
+        val crimsonSh = 0xFF7D141D.toInt()
+        val gold = 0xFFE8BE4B.toInt()
+        val goldHi = 0xFFFFE68F.toInt()
+
+        // Heavy wooden undercarriage & large spoked wagon wheels
+        for (wx in listOf(30, 90)) {
+            for (dy in -14..14) for (dx in -14..14) {
+                val r2 = dx * dx + dy * dy
+                if (r2 in 130..196) rect(c, p, wx + dx, 92 + dy, 1, 1, INK)
+                else if (r2 in 70..129) rect(c, p, wx + dx, 92 + dy, 1, 1, 0xFF6B4223.toInt())
+                else if (r2 < 25) rect(c, p, wx + dx, 92 + dy, 1, 1, gold)
+            }
+            rect(c, p, wx - 1, 79, 2, 26, 0xFF4D2E16.toInt())
+            rect(c, p, wx - 13, 91, 26, 2, 0xFF4D2E16.toInt())
+        }
+
+        // Wagon body & ornamental golden moldings
+        boxed(c, p, 16, 46, 88, 42, 0xFF6B3E22.toInt(), INK)
+        boxed(c, p, 19, 49, 82, 36, crimsonSh, gold)
+        // Open shop window counter filled with gleaming Lugunica Abbles
+        boxed(c, p, 24, 52, 72, 22, 0xFF2B1911.toInt(), goldHi)
+        boxed(c, p, 22, 68, 76, 8, 0xFF9C6639.toInt(), INK)
+        for (ax in 28..88 step 9) {
+            boxed(c, p, ax, 60, 7, 7, 0xFFE63946.toInt(), INK)
+            rect(c, p, ax + 1, 61, 3, 2, 0xFFFF8E96.toInt())
+            rect(c, p, ax + 3, 58, 2, 2, 0xFF4FB057.toInt())
+        }
+        // Ornate arched crimson-and-gold barrel-vault canopy roof
+        for (y in 12..46) {
+            val t = (y - 12) / 34f
+            val inset = ((1f - kotlin.math.sin(t * Math.PI * 0.5)) * 22).toInt()
+            val x0 = 12 + inset
+            val x1 = 108 - inset
+            for (x in x0 until x1) {
+                val rib = ((x - 12) % 14 == 0)
+                val col = when {
+                    x == x0 || x == x1 - 1 || y == 12 -> INK
+                    y > 41 || rib -> gold
+                    x < 48 -> crimsonHi
+                    else -> crimson
+                }
+                rect(c, p, x, y, 1, 1, col)
+            }
+        }
+        // Gold arched crown ornament at roof peak
+        boxed(c, p, 52, 6, 16, 8, goldHi, INK)
+        return b
+    }
+
+    /**
+     * #12 Royal Tea & Sweets — Pink & White Striped Market Booth
+     */
+    private fun renderPinkTeaStall(): Bitmap {
+        val (b, c) = newBmp(104, 88)
+        val p = paint()
+        val pink = 0xFFE86FA6.toInt()
+        val pinkSh = 0xFFB8487D.toInt()
+        val cream = 0xFFFFF5FA.toInt()
+        val creamSh = 0xFFE6CEDB.toInt()
+
+        rect(c, p, 12, 22, 5, 58, TIMBER_MID)
+        rect(c, p, 87, 22, 5, 58, TIMBER_MID)
+        // Pink & cream striped canopy awning
+        boxed(c, p, 8, 8, 88, 34, cream, INK)
+        for (sx in 10 until 94 step 10) {
+            val isPink = ((sx - 10) / 10) % 2 == 0
+            rect(c, p, sx, 9, 9, 28, if (isPink) pink else cream)
+            rect(c, p, sx, 36, 9, 5, if (isPink) pinkSh else creamSh)
+        }
+        // Dark-wood tea shop counter with pastry cakes & ceramic teapots
+        boxed(c, p, 10, 52, 84, 28, 0xFF6E473B.toInt(), INK)
+        rect(c, p, 11, 53, 82, 5, 0xFF9C6B5B.toInt())
+        boxed(c, p, 18, 43, 14, 10, 0xFFF5EFE6.toInt(), INK) // Tiered cake stand
+        rect(c, p, 20, 41, 10, 4, 0xFFFF85B3.toInt())
+        boxed(c, p, 40, 44, 12, 9, 0xFF7BE3FF.toInt(), INK) // Blue porcelain teapot
+        boxed(c, p, 58, 45, 10, 8, 0xFFFFD86B.toInt(), INK) // Sweet tea tin
+        boxed(c, p, 74, 44, 14, 9, 0xFFD9A66C.toInt(), INK) // Macaron box
+        return b
+    }
+
+    /**
+     * #6 Sunlit Merchant Hall — Orange & White Striped Storefront Awning Stall
+     */
+    private fun renderOrangeStoreAwning(): Bitmap {
+        val (b, c) = newBmp(128, 76)
+        val p = paint()
+        val orange = 0xFFE87728.toInt()
+        val orangeSh = 0xFFB55112.toInt()
+        val cream = 0xFFFFF6EB.toInt()
+        val creamSh = 0xFFE3D2BD.toInt()
+
+        rect(c, p, 10, 18, 5, 52, TIMBER_DARK)
+        rect(c, p, 113, 18, 5, 52, TIMBER_DARK)
+        // Wide orange-and-white striped storefront awning
+        boxed(c, p, 6, 6, 116, 26, cream, INK)
+        for (sx in 8 until 120 step 10) {
+            val isOrange = ((sx - 8) / 10) % 2 == 0
+            rect(c, p, sx, 7, 9, 20, if (isOrange) orange else cream)
+            rect(c, p, sx, 26, 9, 4, if (isOrange) orangeSh else creamSh)
+        }
+        // Rich oak merchant table laden with baskets of fruit, spices & lanterns
+        boxed(c, p, 10, 44, 108, 24, 0xFF7D4E2B.toInt(), INK)
+        rect(c, p, 11, 45, 106, 4, 0xFFA66C41.toInt())
+        val items = listOf(0xFFE63946.toInt(), 0xFFFFBE0B.toInt(), 0xFF4CC9F0.toInt(), 0xFF5CE6A0.toInt(), 0xFFB87C4D.toInt(), 0xFFFF7A9E.toInt())
+        for (i in 0..5) {
+            val ix = 16 + i * 16
+            boxed(c, p, ix, 36, 12, 9, items[i], INK)
+        }
+        return b
+    }
+
+    /**
+     * #7 Royal Selection Notice Board — Gabled twin-post bulletin board north of Central Fountain
+     */
+    private fun renderRoyalNoticeBoard(): Bitmap {
+        val (b, c) = newBmp(108, 84)
+        val p = paint()
+        // Heavy oak posts
+        boxed(c, p, 12, 24, 8, 54, TIMBER_DARK, INK)
+        boxed(c, p, 88, 24, 8, 54, TIMBER_DARK, INK)
+        // Cork/plank backing frame
+        boxed(c, p, 16, 22, 76, 40, TIMBER_MID, INK)
+        rect(c, p, 20, 26, 68, 32, 0xFF573B26.toInt())
+        // Pinned royal parchment decrees & crimson wax seals
+        boxed(c, p, 24, 29, 18, 24, 0xFFF2E6C8.toInt(), INK)
+        rect(c, p, 27, 33, 12, 2, 0xFF7A2832.toInt())
+        rect(c, p, 27, 38, 10, 2, 0xFF5C4B3B.toInt())
+        boxed(c, p, 46, 28, 18, 26, 0xFFFFF5DB.toInt(), INK)
+        rect(c, p, 52, 30, 5, 5, 0xFF284F8E.toInt())
+        rect(c, p, 49, 38, 12, 2, 0xFF473729.toInt())
+        boxed(c, p, 68, 30, 16, 22, 0xFFEBD9B3.toInt(), INK)
+        rect(c, p, 71, 35, 10, 2, 0xFF6B3A24.toInt())
+        // Steep shingled notice-board gable roof + gold royal crest
+        drawShingledRoof(c, p, 6, 8, 96, 16, 0xFF7D4830.toInt(), 0xFFA66444.toInt(), 0xFF542E1D.toInt(), 0xFF2E180E.toInt(), 8, 5)
+        boxed(c, p, 48, 3, 12, 9, 0xFFE6BE53.toInt(), INK)
+        return b
+    }
+
+    /**
+     * Tall Royal Blue Heraldic Crest Banner (variant 0: hanging stone banner, variant 1: tall processional pole banner, animated wind flutter)
+     */
+    private fun renderRoyalBannerBlue(variant: Int, f: Int): Bitmap {
+        val isPole = variant == 1
+        val (b, c) = newBmp(44, if (isPole) 96 else 72)
+        val p = paint()
+        val cx = 22
+        val wind = when (f % 4) {
+            1 -> 1
+            3 -> -1
+            else -> 0
+        }
+        if (isPole) {
+            rect(c, p, cx - 2, 10, 4, 80, TIMBER_MID)
+            boxed(c, p, cx - 4, 4, 8, 8, 0xFFE6BE53.toInt(), INK)
+            rect(c, p, cx - 12, 16, 24, 3, 0xFFE6BE53.toInt())
+            // Vertical royal blue swallowtail banner hanging from crossbar
+            boxed(c, p, cx - 10 + wind, 19, 20, 46, 0xFF1F4582.toInt(), INK)
+            rect(c, p, cx - 8 + wind, 21, 16, 40, 0xFF3166BA.toInt())
+            rect(c, p, cx - 2 + wind, 30, 4, 16, 0xFFFFE58F.toInt())
+            rect(c, p, cx - 5 + wind, 36, 10, 4, 0xFFFFE58F.toInt())
+            rect(c, p, cx - 7 + wind, 65, 6, 6, 0xFF1F4582.toInt())
+            rect(c, p, cx + 1 + wind, 65, 6, 6, 0xFF1F4582.toInt())
+        } else {
+            rect(c, p, cx - 12, 8, 24, 4, 0xFFE6BE53.toInt())
+            boxed(c, p, cx - 10 + wind, 12, 20, 44, 0xFF1F4582.toInt(), INK)
+            rect(c, p, cx - 8 + wind, 14, 16, 38, 0xFF3166BA.toInt())
+            rect(c, p, cx - 2 + wind, 24, 4, 14, 0xFFFFE58F.toInt())
+            rect(c, p, cx - 5 + wind, 29, 10, 4, 0xFFFFE58F.toInt())
+        }
+        return b
+    }
+
+    /**
+     * Carved white-grey limestone balustrade railing segment (palace terraces & southern canal rampart)
+     */
+    private fun renderStoneBalustrade(): Bitmap {
+        val (b, c) = newBmp(96, 42)
+        val p = paint()
+        // Bottom plinth + top handrail coping
+        boxed(c, p, 2, 30, 92, 9, 0xFF9EA5B0.toInt(), INK)
+        boxed(c, p, 2, 10, 92, 7, 0xFFE8ECF2.toInt(), INK)
+        // Turned stone balusters
+        for (bx in 12..80 step 11) {
+            boxed(c, p, bx, 17, 6, 13, 0xFFD4DAE3.toInt(), INK)
+            rect(c, p, bx + 1, 18, 2, 11, 0xFFF7FAFC.toInt())
+        }
+        // End stone piers
+        boxed(c, p, 2, 6, 10, 34, 0xFFCFD6E0.toInt(), INK)
+        boxed(c, p, 84, 6, 10, 34, 0xFFCFD6E0.toInt(), INK)
+        return b
+    }
+
+    /**
+     * Neat rectangular stone-curbed flowerbed with vivid roses & tulips
+     */
+    private fun renderFlowerbedRect(variant: Int): Bitmap {
+        val (b, c) = newBmp(96, 42)
+        val p = paint()
+        // Stone border curb & soil
+        boxed(c, p, 4, 16, 88, 22, 0xFFA29B92.toInt(), INK)
+        rect(c, p, 8, 19, 80, 14, 0xFF473020.toInt())
+        // Dense foliage base
+        rect(c, p, 9, 13, 78, 14, 0xFF286330.toInt())
+        rect(c, p, 12, 11, 72, 12, 0xFF438F46.toInt())
+        // Vibrant alternating blossom clusters
+        val cols = if (variant % 2 == 0) {
+            listOf(0xFFFF668C.toInt(), 0xFFFFD859.toInt(), 0xFF70B8FF.toInt(), 0xFFFF9EC4.toInt(), 0xFFFFFFFF.toInt())
+        } else {
+            listOf(0xFFB388FF.toInt(), 0xFFFF8040.toInt(), 0xFFFFE066.toInt(), 0xFFFF5C8A.toInt(), 0xFF7BE3FF.toInt())
+        }
+        var fx = 14
+        var idx = 0
+        while (fx < 82) {
+            val col = cols[idx % cols.size]
+            boxed(c, p, fx, 11 + (idx % 3) * 3, 6, 5, col, 0xFF1F4724.toInt())
+            rect(c, p, fx + 1, 12 + (idx % 3) * 3, 2, 2, 0xFFFFF8D6.toInt())
+            fx += 8
+            idx++
+        }
+        return b
+    }
+
+    /**
+     * Ornate stone City Gatehouse Pier framing West Gate, East Gate & South Bridge
+     */
+    private fun renderGateArchPier(): Bitmap {
+        val (b, c) = newBmp(56, 92)
+        val p = paint()
+        drawStoneWall(c, p, 12, 18, 32, 66, 0xFFB8BFC7.toInt(), 0xFFDCE2EA.toInt(), 0xFF838C96.toInt(), 0xFF3E4652.toInt(), 10, 7)
+        boxed(c, p, 8, 14, 40, 7, 0xFFE6ECF2.toInt(), INK)
+        boxed(c, p, 18, 4, 20, 11, 0xFFD2D8E0.toInt(), INK)
+        boxed(c, p, 24, 0, 8, 5, 0xFFE6BE53.toInt(), INK)
+        // Small crest shield plaque
+        boxed(c, p, 21, 34, 14, 18, 0xFF284F8E.toInt(), 0xFFE6BE53.toInt())
+        rect(c, p, 26, 38, 4, 9, 0xFFFFE58F.toInt())
         return b
     }
 }

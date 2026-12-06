@@ -27,7 +27,9 @@ import kotlin.random.Random
 class AudioEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var musicJob: Job? = null
+    private var ambientJob: Job? = null
     private var currentTheme: String = "menu"
+    @Volatile private var currentAmbientMode: String = "silence"
     private val sfxSemaphore = Semaphore(GameBalance.SFX_MAX_CONCURRENT_VOICES)
 
     @Volatile private var lastStepMs: Long = 0L
@@ -35,8 +37,11 @@ class AudioEngine {
 
     @Volatile var musicEnabled: Boolean = true
     @Volatile var sfxEnabled: Boolean = true
+    @Volatile var ambientEnabled: Boolean = true
     @Volatile var musicVolume: Float = 0.55f
     @Volatile var sfxVolume: Float = 0.75f
+    @Volatile var ambientVolume: Float = 0.45f
+    @Volatile var menuFadeGain: Float = 1.0f
 
     /** True while [MusicManager] is streaming an actual bundled file from res/raw/. */
     @Volatile var externalMusicActive: Boolean = false
@@ -45,6 +50,99 @@ class AudioEngine {
     @Volatile var bossPhase: Int = 1
 
     private val sampleRate = 22050
+
+    fun startAmbient(mode: String) {
+        if (currentAmbientMode == mode && ambientJob?.isActive == true) return
+        currentAmbientMode = mode
+        if (mode == "silence") {
+            ambientJob?.cancel()
+            ambientJob = null
+            return
+        }
+        ambientJob?.cancel()
+        ambientJob = scope.launch {
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(4096)
+
+            val track = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+            }.getOrNull() ?: return@launch
+
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                runCatching { track.release() }
+                return@launch
+            }
+            if (runCatching { track.play() }.isFailure) {
+                runCatching { track.release() }
+                return@launch
+            }
+
+            val chunkSamples = (sampleRate * 320) / 1000
+            val buf = ShortArray(chunkSamples)
+            val rng = Random(9187)
+            var lpA = 0.0
+            var lpB = 0.0
+            var phaseSec = 0.0
+            try {
+                while (isActive) {
+                    if (!ambientEnabled || ambientVolume <= 0.01f || currentAmbientMode == "silence") {
+                        delay(180)
+                        continue
+                    }
+                    val modeNow = currentAmbientMode
+                    val baseVol = ambientVolume * when (modeNow) {
+                        "wind_night" -> 0.14f
+                        "plaza_breeze" -> 0.10f
+                        else -> 0.06f
+                    }
+                    for (i in 0 until chunkSamples) {
+                        val t = phaseSec + i.toDouble() / sampleRate
+                        val rawN = rng.nextDouble() * 2.0 - 1.0
+                        // Dual-stage low-pass brownian wind noise
+                        lpA = lpA * 0.965 + rawN * 0.035
+                        lpB = lpB * 0.92 + lpA * 0.08
+                        val gust = 0.55 + 0.45 * sin(2.0 * PI * 0.14 * t + 0.6 * sin(2.0 * PI * 0.05 * t))
+                        val whistle = if (modeNow == "wind_night") {
+                            0.12 * sin(2.0 * PI * (185.0 + 18.0 * sin(2.0 * PI * 0.19 * t)) * t) * gust
+                        } else 0.0
+                        val s = (lpB * 4.2 * gust + whistle)
+                        buf[i] = (s * baseVol * Short.MAX_VALUE).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                            .toShort()
+                    }
+                    phaseSec += chunkSamples.toDouble() / sampleRate
+                    val written = runCatching { track.write(buf, 0, buf.size) }.getOrDefault(-1)
+                    if (written < 0) break
+                }
+            } catch (_: Throwable) {
+                // Gracefully exit ambient stream
+            } finally {
+                runCatching {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
+                }
+                runCatching { track.release() }
+            }
+        }
+    }
 
     fun startMusic(theme: String) {
         if (currentTheme == theme && musicJob?.isActive == true) return
@@ -96,10 +194,10 @@ class AudioEngine {
                         continue
                     }
                     val themeNow = currentTheme
-                    val buf = if (themeNow == "boss") {
-                        renderBossStep(step, bossPhase.coerceIn(1, 3), noiseRng)
-                    } else {
-                        renderStandardStep(themeNow, step)
+                    val buf = when (themeNow) {
+                        "boss" -> renderBossStep(step, bossPhase.coerceIn(1, 3), noiseRng)
+                        "menu" -> renderMenuOstStep(step)
+                        else -> renderStandardStep(themeNow, step)
                     }
                     val written = runCatching { track.write(buf, 0, buf.size) }.getOrDefault(-1)
                     if (written < 0) break
@@ -225,11 +323,65 @@ class AudioEngine {
         return buf
     }
 
+    /**
+     * Emotional, melancholic dark-fantasy anime OST loop for the Re:Zero main menu:
+     * delicate crystalline piano arpeggio over sustained nocturnal minor strings.
+     */
+    private fun renderMenuOstStep(step: Int): ShortArray {
+        // Am9 -> Fmaj7 -> Cadd9 -> G6/E minor dark-fantasy progression
+        val melody = doubleArrayOf(
+            440.00, 523.25, 659.25, 493.88, 440.00, 392.00, 440.00, 523.25,
+            349.23, 440.00, 523.25, 659.25, 587.33, 523.25, 440.00, 392.00,
+            523.25, 659.25, 783.99, 659.25, 587.33, 523.25, 493.88, 392.00,
+            329.63, 440.00, 493.88, 587.33, 523.25, 493.88, 440.00, 329.63
+        )
+        val bassRoots = doubleArrayOf(110.00, 87.31, 130.81, 98.00)
+        val chordIdx = (step / 8) % bassRoots.size
+        val freq = melody[step % melody.size]
+        val bassFreq = bassRoots[chordIdx]
+        val fifthFreq = bassFreq * 1.498
+        val durMs = 340
+        val samples = (sampleRate * durMs) / 1000
+        val buf = ShortArray(samples)
+        val vol = musicVolume * menuFadeGain.coerceIn(0f, 1f) * 0.21f
+        for (i in 0 until samples) {
+            val t = i.toDouble() / sampleRate
+            // Piano-like bell attack & soft exponential decay
+            val pianoEnv = exp(-3.4 * t) * (1.0 - exp(-120.0 * t))
+            val piano = sin(2.0 * PI * freq * t) +
+                0.38 * sin(4.0 * PI * freq * t) * exp(-2.2 * t) +
+                0.15 * sin(6.0 * PI * freq * t) * exp(-4.5 * t)
+            // Warm slow strings pad
+            val pad = 0.42 * sin(2.0 * PI * bassFreq * t) +
+                0.24 * sin(2.0 * PI * fifthFreq * t) +
+                0.16 * sin(4.0 * PI * bassFreq * t)
+            val mixed = (piano * pianoEnv * 0.72 + pad * 0.34)
+            buf[i] = (mixed * vol * Short.MAX_VALUE).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+        }
+        return buf
+    }
+
     fun playSfx(kind: String) {
         if (!sfxEnabled || sfxVolume <= 0.01f) return
-        if (kind == "rbd_sting" || kind == "rbd") {
-            playReturnByDeathCue()
-            return
+        when (kind) {
+            "rbd_sting", "rbd" -> {
+                playReturnByDeathCue()
+                return
+            }
+            "ts101_ting" -> {
+                playCrystallineTingCue()
+                return
+            }
+            "dim_slash" -> {
+                playDimensionalSlashCue()
+                return
+            }
+            "dim_tear" -> {
+                playDimensionalTearCue()
+                return
+            }
         }
         val now = System.currentTimeMillis()
         when (kind) {
@@ -468,8 +620,150 @@ class AudioEngine {
         }
     }
 
+    private fun playStaticBuffer(buf: ShortArray, durMs: Int) {
+        var track: AudioTrack? = null
+        try {
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(buf.size * 2)
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.write(buf, 0, buf.size)
+                track.play()
+                kotlinx.coroutines.runBlocking { delay(durMs.toLong() + 60L) }
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
+            }
+        } catch (_: Throwable) {
+            // Gracefully ignore transient audio errors
+        } finally {
+            runCatching { track?.release() }
+        }
+    }
+
+    /** Crisp crystalline star-sparkle chime ("TING!") for the TS101 logo explosion cue. */
+    private fun playCrystallineTingCue() {
+        if (!sfxSemaphore.tryAcquire()) return
+        scope.launch {
+            try {
+                val durMs = 920
+                val count = (sampleRate * durMs) / 1000
+                val buf = ShortArray(count)
+                val vol = (sfxVolume * 0.48f).coerceIn(0f, 0.85f)
+                for (i in 0 until count) {
+                    val t = i.toDouble() / sampleRate
+                    val env = (1.0 - exp(-360.0 * t)) * exp(-3.4 * t)
+                    // Crisp E6 + B6 + high bell harmonics + crystal sparkle
+                    val bell = sin(2.0 * PI * 1318.51 * t) * 0.52 +
+                        sin(2.0 * PI * 2637.02 * t) * exp(-2.2 * t) * 0.42 +
+                        sin(2.0 * PI * 3951.07 * t) * exp(-4.8 * t) * 0.25 +
+                        sin(2.0 * PI * 5480.0 * t) * exp(-7.5 * t) * 0.14
+                    buf[i] = (tanh(bell * 1.1) * env * vol * Short.MAX_VALUE).toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                playStaticBuffer(buf, durMs)
+            } finally {
+                sfxSemaphore.release()
+            }
+        }
+    }
+
+    /** Razor-sharp high-velocity diagonal reality slash swish for Bootup Phase 2. */
+    private fun playDimensionalSlashCue() {
+        if (!sfxSemaphore.tryAcquire()) return
+        scope.launch {
+            try {
+                val durMs = 460
+                val count = (sampleRate * durMs) / 1000
+                val buf = ShortArray(count)
+                val vol = (sfxVolume * 0.56f).coerceIn(0f, 0.88f)
+                val rng = Random(0x51A54)
+                var lp = 0.0
+                var hpPrev = 0.0
+                var swishPhase = 0.0
+                for (i in 0 until count) {
+                    val t = i.toDouble() / sampleRate
+                    val rawN = rng.nextDouble() * 2.0 - 1.0
+                    lp = lp * 0.62 + rawN * 0.38
+                    val hp = rawN - hpPrev * 0.90
+                    hpPrev = rawN
+
+                    // Initial razor blade impact + fast whoosh sweep
+                    val cutEnv = (1.0 - exp(-420.0 * t)) * exp(-10.5 * t)
+                    val fSweep = 2600.0 * exp(-9.5 * t) + 190.0
+                    swishPhase += 2.0 * PI * fSweep / sampleRate
+                    val metallic = (sin(swishPhase) * 0.55 + sin(swishPhase * 2.41) * 0.28) * cutEnv
+                    val wind = (hp * 0.58 + lp * 0.42) * cutEnv
+                    val sub = sin(2.0 * PI * (120.0 * exp(-18.0 * t) + 45.0) * t) * exp(-14.0 * t) * 0.55
+                    val mixed = tanh((metallic + wind * 0.85 + sub) * 1.35)
+                    buf[i] = (mixed * vol * Short.MAX_VALUE).toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                playStaticBuffer(buf, durMs)
+            } finally {
+                sfxSemaphore.release()
+            }
+        }
+    }
+
+    /** Deep stretching/ripping dimensional tear cue when the pixel hands pull reality apart. */
+    private fun playDimensionalTearCue() {
+        if (!sfxSemaphore.tryAcquire()) return
+        scope.launch {
+            try {
+                val durMs = 1150
+                val count = (sampleRate * durMs) / 1000
+                val buf = ShortArray(count)
+                val vol = (sfxVolume * 0.54f).coerceIn(0f, 0.85f)
+                val rng = Random(0x7EA2101)
+                var lp = 0.0
+                var tearPhase = 0.0
+                for (i in 0 until count) {
+                    val t = i.toDouble() / sampleRate
+                    val p = t / (durMs / 1000.0)
+                    val rawN = rng.nextDouble() * 2.0 - 1.0
+                    lp = lp * 0.78 + rawN * 0.22
+                    val env = (1.0 - exp(-18.0 * t)) * (1.0 - p * 0.55) * exp(-1.1 * t)
+                    // Tension-strained fabric/space frequency + crackling micro-snaps
+                    val fTear = 95.0 + 380.0 * (p * p)
+                    tearPhase += 2.0 * PI * fTear / sampleRate
+                    val strain = tanh((sin(tearPhase) + 0.5 * sin(tearPhase * 1.52)) * 1.8) * 0.45
+                    val crackle = if (rng.nextDouble() > 0.94) rawN * 0.75 else lp * 0.48
+                    val sub = sin(2.0 * PI * (56.0 - 16.0 * p) * t) * 0.52
+                    val mixed = tanh((strain + crackle + sub) * env * 1.35)
+                    buf[i] = (mixed * vol * Short.MAX_VALUE).toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                playStaticBuffer(buf, durMs)
+            } finally {
+                sfxSemaphore.release()
+            }
+        }
+    }
+
     fun release() {
         musicJob?.cancel()
+        ambientJob?.cancel()
     }
 
     private fun specForSfx(kind: String): SfxSpec = when (kind) {
@@ -501,6 +795,9 @@ class AudioEngine {
         "save_crystal" -> SfxSpec(587.33, 1174.66, 320, Wave.BELL, noiseMix = 0.04, decay = 2.0, gain = 0.34f)
         "rbd_sting", "rbd" -> SfxSpec(155.56, 46.25, 580, Wave.SAW, noiseMix = 0.36, noiseSmooth = 0.62, decay = 1.5, drive = 2.3, gain = 0.46f)
         "heartbeat_low" -> SfxSpec(78.0, 42.0, 310, Wave.THUD, noiseMix = 0.08, noiseSmooth = 0.85, decay = 2.5, doublePulse = true, gain = 0.30f)
+        // Bootup cinematic atmospheric cues
+        "dim_rumble" -> SfxSpec(58.0, 36.0, 880, Wave.THUD, noiseMix = 0.34, noiseSmooth = 0.88, decay = 1.15, drive = 1.8, gain = 0.40f)
+        "dim_shimmer" -> SfxSpec(880.0, 1760.0, 480, Wave.BELL, noiseMix = 0.14, noiseSmooth = 0.35, decay = 2.2, gain = 0.30f)
         // Legacy magic & ambient aliases
         "ice" -> SfxSpec(980.0, 1580.0, 145, Wave.BELL, noiseMix = 0.16, noiseSmooth = 0.22, decay = 3.0, gain = 0.30f)
         "water" -> SfxSpec(420.0, 690.0, 150, Wave.SINE, noiseMix = 0.28, noiseSmooth = 0.65, decay = 2.8, gain = 0.28f)

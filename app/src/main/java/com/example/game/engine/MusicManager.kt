@@ -42,6 +42,7 @@ class MusicManager(private val context: Context) {
         private set
     var volume: Float = 0.55f
         private set
+    private var fadeMultiplier: Float = 1f
 
     fun isPlayingBundledTrack(): Boolean =
         enabled && volume > 0.01f && activePlayer?.let { runCatching { it.isPlaying }.getOrDefault(false) } == true
@@ -118,6 +119,14 @@ class MusicManager(private val context: Context) {
         }
     }
 
+    fun setFadeMultiplier(mult: Float) {
+        fadeMultiplier = mult.coerceIn(0f, 1f)
+        val p = activePlayer ?: return
+        if (fadeJob?.isActive != true) {
+            applyVolume(p, if (enabled) volume else 0f)
+        }
+    }
+
     fun pause() {
         runCatching { activePlayer?.takeIf { it.isPlaying }?.pause() }
     }
@@ -178,7 +187,7 @@ class MusicManager(private val context: Context) {
     }.getOrNull()
 
     private fun applyVolume(player: MediaPlayer?, v: Float) {
-        val clamped = v.coerceIn(0f, 1f)
+        val clamped = (v * fadeMultiplier).coerceIn(0f, 1f)
         runCatching { player?.setVolume(clamped, clamped) }
     }
 

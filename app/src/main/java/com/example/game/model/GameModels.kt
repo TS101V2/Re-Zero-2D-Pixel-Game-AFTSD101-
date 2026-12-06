@@ -359,8 +359,10 @@ data class WorldSnapshot(
 data class GameSettings(
     val musicEnabled: Boolean = true,
     val sfxEnabled: Boolean = true,
+    val ambientEnabled: Boolean = true,
     val musicVolume: Float = 0.65f,
     val sfxVolume: Float = 0.8f,
+    val ambientVolume: Float = 0.45f,
     val autoTargetAssist: Boolean = true,
     val showMiniHints: Boolean = true,
     val hapticsEnabled: Boolean = true,
@@ -369,7 +371,7 @@ data class GameSettings(
 
 @Immutable
 data class HudUiState(
-    val screen: ScreenRoute = ScreenRoute.MAIN_MENU,
+    val screen: ScreenRoute = ScreenRoute.BOOTUP,
     val mapId: MapId = MapId.ROYAL_PLAZA,
     val mapDisplayName: String = MapId.ROYAL_PLAZA.displayName,
     val activeCharacter: PlayableCharacterId = PlayableCharacterId.SUBARU,

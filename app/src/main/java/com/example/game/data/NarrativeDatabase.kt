@@ -160,9 +160,9 @@ object NarrativeDatabase {
             val nextMap = nextHopMap(currentMapId, destMap) ?: destMap
             val p = portalTo(currentMapId, nextMap)
             val fallbackPos = when (currentMapId to nextMap) {
-                MapId.ROYAL_PLAZA to MapId.BACK_ALLEY -> 48f to 1136f
-                MapId.ROYAL_PLAZA to MapId.FOREST_PATH -> 3024f to 1136f
-                MapId.ROYAL_PLAZA to MapId.CAPITAL_INN -> 816f to 912f
+                MapId.ROYAL_PLAZA to MapId.BACK_ALLEY -> com.example.game.graphics.RoyalCityBuilder.WEST_GATE_X to com.example.game.graphics.RoyalCityBuilder.WEST_GATE_Y
+                MapId.ROYAL_PLAZA to MapId.FOREST_PATH -> com.example.game.graphics.RoyalCityBuilder.EAST_GATE_X to com.example.game.graphics.RoyalCityBuilder.EAST_GATE_Y
+                MapId.ROYAL_PLAZA to MapId.CAPITAL_INN -> com.example.game.graphics.RoyalCityBuilder.INN_DOOR_X to com.example.game.graphics.RoyalCityBuilder.INN_DOOR_Y
                 MapId.CAPITAL_INN to MapId.ROYAL_PLAZA -> 320f to 464f
                 MapId.BACK_ALLEY to MapId.ROYAL_PLAZA -> 864f to 288f
                 MapId.BACK_ALLEY to MapId.SLUMS_DISTRICT -> 480f to 592f

@@ -15,8 +15,8 @@ import com.example.game.model.WorldProp
 
 /**
  * Tile legend (32x32 HD pixel tiles):
- * . = grass | , = flowers | c = cobblestone | g = plaza_gold | d = dirt
- * w = water | b = bridge | f = wood_floor | s = cellar_stone
+ * . = grass | , = flowers | c = cobblestone | g = plaza_gold | d = dirt | C = royal_carpet
+ * w = water | b = bridge | = = stone_stairs | Q = canal_wall (solid) | f = wood_floor | s = cellar_stone
  * # = wall_brick (solid) | T = wall_timber (solid) | R = roof_red (solid) | B = roof_blue (solid)
  * t = tree (solid) | F = fountain (solid) | H = hedge (solid)
  */
@@ -42,7 +42,7 @@ data class GameMapData(
         val tx = (wx / tileSize).toInt()
         val ty = (wy / tileSize).toInt()
         return when (tileCharAt(tx, ty)) {
-            '#', 'T', 'R', 'B', 't', 'F', 'H', 'w', 'X', 'Y', 'W', 'G' -> true
+            '#', 'T', 'R', 'B', 't', 'F', 'H', 'w', 'Q', 'X', 'Y', 'W', 'G' -> true
             else -> false
         }
     }
@@ -52,9 +52,12 @@ data class GameMapData(
         ',' -> "flowers"
         'c' -> "cobble"
         'g' -> "plaza_gold"
+        'C' -> "royal_carpet"
         'd' -> "dirt"
         'w' -> "water"
         'b' -> "bridge"
+        '=' -> "stone_stairs"
+        'Q' -> "canal_wall"
         'f' -> "wood_floor"
         's' -> "cellar_stone"
         '#' -> "wall_brick"
@@ -565,19 +568,19 @@ object WorldMaps {
         val epilogueDone = "epilogue_completed" in permanentFlags
         val list = mutableListOf<NpcRuntime>()
 
-        // Kadomon & his daughter Plum in Grand Central Fountain Plaza
+        // Kadomon & his daughter Plum beside Kadomon's Appa Wagon (#11) east of Central Fountain
         list.add(
             NpcRuntime(
                 id = NpcId.KADOMON,
                 mapId = MapId.ROYAL_PLAZA,
-                x = 1392f, y = 1272f,
-                homeX = 1392f, homeY = 1272f,
-                facing = Direction8.N,
+                x = 1808f, y = 1104f,
+                homeX = 1808f, homeY = 1104f,
+                facing = Direction8.W,
                 patrolRadius = 14f,
                 schedules = listOf(
-                    NpcScheduleSpot(TimePhase.MORNING, MapId.ROYAL_PLAZA, 1392f, 1272f, Direction8.N),
-                    NpcScheduleSpot(TimePhase.AFTERNOON, MapId.ROYAL_PLAZA, 1392f, 1272f, Direction8.N),
-                    NpcScheduleSpot(TimePhase.DUSK, MapId.ROYAL_PLAZA, 1392f, 1272f, Direction8.N),
+                    NpcScheduleSpot(TimePhase.MORNING, MapId.ROYAL_PLAZA, 1808f, 1104f, Direction8.W),
+                    NpcScheduleSpot(TimePhase.AFTERNOON, MapId.ROYAL_PLAZA, 1808f, 1104f, Direction8.W),
+                    NpcScheduleSpot(TimePhase.DUSK, MapId.ROYAL_PLAZA, 1808f, 1104f, Direction8.W),
                     NpcScheduleSpot(TimePhase.NIGHT, MapId.CAPITAL_INN, 212f, 290f, Direction8.E)
                 )
             )
@@ -586,20 +589,20 @@ object WorldMaps {
             NpcRuntime(
                 id = NpcId.PLUM,
                 mapId = MapId.ROYAL_PLAZA,
-                x = 1632f, y = 1216f,
-                homeX = 1632f, homeY = 1216f,
+                x = 1856f, y = 1120f,
+                homeX = 1856f, homeY = 1120f,
                 facing = Direction8.W,
                 patrolRadius = 18f
             )
         )
 
-        // Royal Bazaar Merchant near the NW Apothecary Corner Stall
+        // Royal Bazaar Merchant near the NW Apothecary Corner Stall (#2)
         list.add(
             NpcRuntime(
                 id = NpcId.MERCHANT,
                 mapId = MapId.ROYAL_PLAZA,
-                x = 256f, y = 304f,
-                homeX = 256f, homeY = 304f,
+                x = 288f, y = 432f,
+                homeX = 288f, homeY = 432f,
                 facing = Direction8.N,
                 patrolRadius = 16f
             )

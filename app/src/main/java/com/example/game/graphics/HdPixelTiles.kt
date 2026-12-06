@@ -25,6 +25,9 @@ object HdPixelTiles {
             "cellar_stone" -> drawCellarStone64(pb, variant)
             "water" -> drawWater64(pb, animFrame)
             "bridge" -> drawBridge64(pb)
+            "stone_stairs" -> drawStoneStairs64(pb, variant)
+            "canal_wall" -> drawCanalWall64(pb, variant)
+            "royal_carpet" -> drawRoyalCarpet64(pb, variant)
             "wall_brick" -> drawWallBrick64(pb)
             "wall_timber" -> drawWallTimber64(pb)
             "roof_red" -> drawRoof64(pb, isRed = true)
@@ -117,23 +120,34 @@ object HdPixelTiles {
     }
 
     private fun drawPlazaGold64(pb: PixelBuffer, variant: Int) {
-        pb.rect(0, 0, 64, 64, 0xFF4A4052.toInt())
-        pb.roundedStone(2, 2, 28, 28, 0xFF9E929B.toInt(), 0xFFC7B9B7.toInt(), 0xFF7A6F7D.toInt(), 0xFF554B59.toInt())
-        pb.roundedStone(34, 2, 28, 28, 0xFF968B96.toInt(), 0xFFBFB0B0.toInt(), 0xFF736878.toInt(), 0xFF554B59.toInt())
-        pb.roundedStone(2, 34, 28, 28, 0xFF968B96.toInt(), 0xFFBFB0B0.toInt(), 0xFF736878.toInt(), 0xFF554B59.toInt())
-        pb.roundedStone(34, 34, 28, 28, 0xFF9E929B.toInt(), 0xFFC7B9B7.toInt(), 0xFF7A6F7D.toInt(), 0xFF554B59.toInt())
-        val cx = 32
-        val cy = 32
-        for (d in -6..6) {
-            val w = 6 - abs(d)
-            for (x in -w..w) {
-                val col = if (abs(x) == w || abs(d) == 6) 0xFFE9C46A.toInt() else 0xFFD4A348.toInt()
-                pb.px(cx + x, cy + d, col)
-            }
+        // Warm golden sandstone courtyard flagstones matching the Royal Capital Plaza reference
+        pb.rect(0, 0, 64, 64, 0xFF8C7258.toInt())
+        val baseA = 0xFFD9BC93.toInt()
+        val hiA = 0xFFEDD6B2.toInt()
+        val shA = 0xFFB89974.toInt()
+        val rimA = 0xFF967A5C.toInt()
+
+        val baseB = 0xFFCFAE84.toInt()
+        val hiB = 0xFFE3C69D.toInt()
+        val shB = 0xFFAC8B66.toInt()
+
+        if ((variant and 1) == 0) {
+            pb.roundedStone(1, 1, 30, 30, baseA, hiA, shA, rimA)
+            pb.roundedStone(33, 1, 30, 30, baseB, hiB, shB, rimA)
+            pb.roundedStone(1, 33, 30, 30, baseB, hiB, shB, rimA)
+            pb.roundedStone(33, 33, 30, 30, baseA, hiA, shA, rimA)
+        } else {
+            pb.roundedStone(1, 1, 38, 30, baseA, hiA, shA, rimA)
+            pb.roundedStone(41, 1, 22, 30, baseB, hiB, shB, rimA)
+            pb.roundedStone(1, 33, 22, 30, baseB, hiB, shB, rimA)
+            pb.roundedStone(25, 33, 38, 30, baseA, hiA, shA, rimA)
         }
         if (variant == 0) {
-            pb.px(15, 15, 0xFFE9C46A.toInt())
-            pb.px(47, 47, 0xFFE9C46A.toInt())
+            pb.px(12, 11, 0xFFF5E3C3.toInt())
+            pb.px(46, 46, 0xFFF5E3C3.toInt())
+        } else if (variant == 2) {
+            pb.px(18, 44, 0xFFB8946D.toInt())
+            pb.px(48, 18, 0xFFB8946D.toInt())
         }
     }
 
@@ -173,24 +187,93 @@ object HdPixelTiles {
     }
 
     private fun drawWater64(pb: PixelBuffer, animFrame: Int) {
-        pb.rectDither(0, 0, 64, 64, 0xFF24699E.toInt(), 0xFF2B7AB5.toInt(), density = 1)
+        // Vivid Lugunica turquoise-sapphire canal water with soft ripples
+        pb.rectDither(0, 0, 64, 64, 0xFF287DBB.toInt(), 0xFF338FD0.toInt(), density = 1)
         val shift = animFrame * 8
         for (i in 0..4) {
-            val wx = (i * 15 + shift) % 52
-            val wy = 8 + i * 11
-            pb.rect(wx, wy, 10, 2, 0xFF53B2E8.toInt())
-            pb.rect(wx + 2, wy, 4, 1, 0xFFA8EBFF.toInt())
+            val wx = (i * 15 + shift) % 50
+            val wy = 7 + i * 11
+            pb.rect(wx, wy, 12, 2, 0xFF66C7F5.toInt())
+            pb.rect(wx + 2, wy, 5, 1, 0xFFC7F4FF.toInt())
+            pb.rect((wx + 24) % 52, wy + 5, 7, 1, 0xFF4CAEE3.toInt())
         }
     }
 
     private fun drawBridge64(pb: PixelBuffer) {
-        drawWater64(pb, 0)
-        pb.rect(0, 6, 64, 52, 0xFF472B17.toInt())
-        for (pxPos in 0 until 64 step 8) {
-            pb.roundedStone(pxPos, 9, 7, 46, 0xFF8C5A34.toInt(), 0xFFB07548.toInt(), 0xFF6B4223.toInt(), 0xFF422712.toInt())
+        // Cut-stone arched Lugunica canal bridge decking
+        pb.rect(0, 0, 64, 64, 0xFF917D69.toInt())
+        for (row in 0 until 4) {
+            val y = row * 16
+            val shift = if (row % 2 == 0) 0 else 16
+            for (x in -16..64 step 32) {
+                pb.roundedStone(
+                    x + shift + 1, y + 1, 30, 14,
+                    0xFFD4C1A5.toInt(), 0xFFECE0CA.toInt(), 0xFFA8947A.toInt(), 0xFF7D6B58.toInt()
+                )
+            }
         }
-        pb.rect(0, 6, 64, 4, 0xFF5E391F.toInt())
-        pb.rect(0, 54, 64, 4, 0xFF5E391F.toInt())
+        // Decorative stone edge trims
+        pb.rect(0, 0, 64, 3, 0xFFF2E8D5.toInt())
+        pb.rect(0, 61, 64, 3, 0xFF8C7A68.toInt())
+    }
+
+    private fun drawStoneStairs64(pb: PixelBuffer, variant: Int) {
+        // Ascending ceremonial white-tan stone stairs (used for Palace Staircase & South Rampart)
+        pb.rect(0, 0, 64, 64, 0xFF7A6857.toInt())
+        val treads = 4
+        val stepH = 64 / treads
+        for (i in 0 until treads) {
+            val y = i * stepH
+            val treadCol = if ((i + variant) % 2 == 0) 0xFFE2CCA8.toInt() else 0xFFD9C09A.toInt()
+            val riserCol = 0xFF9A836C.toInt()
+            pb.rect(0, y, 64, 2, 0xFFF7EBD4.toInt())
+            pb.rect(0, y + 2, 64, stepH - 6, treadCol)
+            pb.rect(0, y + stepH - 4, 64, 4, riserCol)
+            // Subtle stone joint seams
+            pb.rect(20 + (i % 2) * 14, y + 1, 1, stepH - 4, 0xFFA68F75.toInt())
+            pb.rect(48 - (i % 2) * 10, y + 1, 1, stepH - 4, 0xFFA68F75.toInt())
+        }
+    }
+
+    private fun drawCanalWall64(pb: PixelBuffer, variant: Int) {
+        // Carved limestone canal seawall & garden terrace retaining wall
+        pb.rect(0, 0, 64, 64, 0xFF565E6E.toInt())
+        // Bright pale-stone coping ledge along top
+        pb.roundedStone(1, 2, 30, 18, 0xFFC8CDD6.toInt(), 0xFFE6EAF0.toInt(), 0xFF969EAB.toInt(), 0xFF424854.toInt())
+        pb.roundedStone(33, 2, 30, 18, 0xFFBEC4CF.toInt(), 0xFFDFE4EB.toInt(), 0xFF8D95A3.toInt(), 0xFF424854.toInt())
+        // Ashlar masonry wall face
+        for (row in 0 until 2) {
+            val y = 21 + row * 21
+            val off = if ((row + variant) % 2 == 0) 0 else 16
+            for (x in -16..64 step 32) {
+                pb.roundedStone(
+                    x + off, y, 31, 19,
+                    0xFF7D8596.toInt(), 0xFFA2AAB8.toInt(), 0xFF586070.toInt(), 0xFF3A404D.toInt()
+                )
+            }
+        }
+    }
+
+    private fun drawRoyalCarpet64(pb: PixelBuffer, variant: Int) {
+        // Golden royal processional runner over sandstone plaza with ornate gold-and-navy edge trim
+        drawPlazaGold64(pb, variant)
+        pb.rect(4, 0, 56, 64, 0xFF8F6B28.toInt())
+        pb.rect(6, 0, 52, 64, 0xFFE3B84B.toInt())
+        pb.rect(10, 0, 44, 64, 0xFFF2CC63.toInt())
+        pb.rectDither(12, 0, 40, 64, 0xFFF2CC63.toInt(), 0xFFE6BD53.toInt(), density = 1)
+        // Subtle woven diamond emblem every tile
+        val cy = 32
+        val cx = 32
+        for (d in -5..5) {
+            val w = 5 - abs(d)
+            for (x in -w..w) {
+                val col = if (abs(x) == w || abs(d) == 5) 0xFFB88628.toInt() else 0xFFFFE596.toInt()
+                pb.px(cx + x, cy + d, col)
+            }
+        }
+        // Subtle side trim bands
+        pb.rect(7, 0, 2, 64, 0xFF284785.toInt())
+        pb.rect(55, 0, 2, 64, 0xFF284785.toInt())
     }
 
     private fun drawWallBrick64(pb: PixelBuffer) {

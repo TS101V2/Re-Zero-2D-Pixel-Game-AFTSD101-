@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 
 val CinzelFontFamily = FontFamily(Font(R.font.cinzel, FontWeight.Normal))
+val CinzelDecorativeFontFamily = FontFamily(Font(R.font.cinzel_decorative, FontWeight.Normal))
+val CormorantGaramondFontFamily = FontFamily(Font(R.font.cormorant_garamond, FontWeight.Normal))
 val SilkscreenFontFamily = FontFamily(Font(R.font.silkscreen, FontWeight.Normal))
 val PlusJakartaFontFamily = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
 
@@ -19,11 +21,11 @@ private val PixelShadow = Shadow(color = Color(0xCC02040A), offset = Offset(2f, 
 
 val ReZeroTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = SilkscreenFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = 1.4.sp,
+        fontFamily = CinzelDecorativeFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 46.sp,
+        lineHeight = 52.sp,
+        letterSpacing = 2.0.sp,
         shadow = PixelShadow
     ),
     headlineLarge = TextStyle(
@@ -40,6 +42,14 @@ val ReZeroTypography = Typography(
         fontSize = 18.sp,
         lineHeight = 24.sp,
         letterSpacing = 0.8.sp,
+        shadow = PixelShadow
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = CormorantGaramondFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = 0.6.sp,
         shadow = PixelShadow
     ),
     titleMedium = TextStyle(

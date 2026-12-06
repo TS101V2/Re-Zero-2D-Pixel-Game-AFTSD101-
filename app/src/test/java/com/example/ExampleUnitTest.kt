@@ -723,6 +723,37 @@ class ExampleUnitTest {
     for (npc in WorldMaps.initialNpcs(1, emptySet()).filter { it.mapId == MapId.ROYAL_PLAZA }) {
       assertReachable("NPC ${npc.id}", npc.x, npc.y)
     }
+
+    // Verify canonical Royal Capital Plaza reference landmarks, staircase, carpet & bridges
+    val requiredLandmarks = setOf(
+      PropType.BUILDING_ROYAL_PALACE,
+      PropType.BUILDING_GAZEBO_BLUE,
+      PropType.STALL_APPA_WAGON,
+      PropType.STALL_TEA_PINK,
+      PropType.STALL_AWNING_ORANGE,
+      PropType.STATUE_WINGED,
+      PropType.STATUE_LION,
+      PropType.ROYAL_BANNER_BLUE,
+      PropType.STONE_BALUSTRADE,
+      PropType.FLOWERBED_RECT,
+      PropType.GATE_ARCH_PIER
+    )
+    for (lm in requiredLandmarks) {
+      assertTrue("Missing reference landmark $lm in ROYAL_PLAZA", plazaProps.any { it.type == lm })
+    }
+    assertTrue("Missing Royal Selection Notice Board variant 1", plazaProps.any { it.type == PropType.NOTICE_BOARD && it.variant == 1 })
+    assertTrue("Missing lakeside Rotunda variant 1", plazaProps.any { it.type == PropType.BUILDING_GAZEBO_BLUE && it.variant == 1 })
+
+    // Verify Palace Grand Staircase, Processional Carpet, Upper Bridge, South Bridge & Waterfront reachable
+    assertReachable("Palace Grand Staircase", 48f * 32f + 16f, 9f * 32f + 16f)
+    assertReachable("Royal Processional Carpet", 48f * 32f + 16f, 17f * 32f + 16f)
+    assertReachable("NW Palace Garden Entry", 29f * 32f + 16f, 9f * 32f + 16f)
+    assertReachable("Upper Forge Canal Bridge", 70f * 32f + 16f, 10f * 32f + 16f)
+    assertReachable("Grand South Bridge", 48f * 32f + 16f, 50f * 32f + 16f)
+    assertReachable("Canal Wharf Park Landing", 48f * 32f + 16f, 56f * 32f + 16f)
+    assertReachable("Bakery Village Waterfront", 12f * 32f + 16f, 56f * 32f + 16f)
+    assertReachable("Cypress Terrace Waterfront", 80f * 32f + 16f, 56f * 32f + 16f)
+    assertReachable("Silver Dragon Inn Exit", com.example.game.graphics.RoyalCityBuilder.INN_DOOR_X, com.example.game.graphics.RoyalCityBuilder.INN_EXIT_Y)
   }
 
   @Test
@@ -812,10 +843,19 @@ class ExampleUnitTest {
     }
     assertTrue("Missing image sprite for KID_THIEF", com.example.game.graphics.SpriteImageLoader.hasCharacterImage("KID_THIEF"))
 
-    // Every citizen spawns and has a home door on walkable ground
+    // Every citizen spawns, waypoints, and home door sit on walkable ground
     for (c in life.citizens) {
       assertFalse("${c.name} spawn (${c.x},${c.y}) is solid", plaza.isSolidAtWorld(c.x, c.y))
       assertFalse("${c.name} home door (${c.homeDoorX},${c.homeDoorY}) is solid", plaza.isSolidAtWorld(c.homeDoorX, c.homeDoorY))
+      for ((wx, wy) in c.waypoints) {
+        assertFalse("${c.name} waypoint ($wx,$wy) is solid", plaza.isSolidAtWorld(wx, wy))
+      }
+    }
+    for (k in life.pickpockets) {
+      assertFalse("${k.name} spawn (${k.x},${k.y}) is solid", plaza.isSolidAtWorld(k.x, k.y))
+      for ((rx, ry) in k.roamPoints) {
+        assertFalse("${k.name} roam ($rx,$ry) is solid", plaza.isSolidAtWorld(rx, ry))
+      }
     }
 
     // Grand E-W Boulevard carriage track is completely clear between West & East gates
@@ -1284,6 +1324,72 @@ class ExampleUnitTest {
       assertTrue("Cutscene ${seq.id} leaked tempActors", director.tempActors.isEmpty())
       assertTrue("Cutscene ${seq.id} leaked tempProps", director.tempProps.isEmpty())
       assertFalse("Cutscene ${seq.id} left camera locked", director.camera.active)
+    }
+  }
+
+  @Test
+  fun bootupPixelAssets_coversAllHandStagesLeftAndRight_andDeterministicTimeline() {
+    assertEquals(com.example.game.model.ScreenRoute.BOOTUP, com.example.game.model.ScreenRoute.entries.first())
+
+    // All 7 dark-purple shadow hand stages render crisp non-empty pixel buffers for both sides
+    for (stage in com.example.game.graphics.HandStage.entries) {
+      val left = com.example.game.graphics.BootupPixelAssets.buildHandPixelBuffer(isRight = false, stage = stage)
+      val right = com.example.game.graphics.BootupPixelAssets.buildHandPixelBuffer(isRight = true, stage = stage)
+      assertEquals(64, left.width)
+      assertEquals(64, left.height)
+      val leftOpaque = left.pixels.count { (it ushr 24) > 0 }
+      val rightOpaque = right.pixels.count { (it ushr 24) > 0 }
+      assertTrue("Left hand stage $stage should have visible pixels (got $leftOpaque)", leftOpaque > 120)
+      assertEquals("Right hand stage $stage must mirror left opaque count", leftOpaque, rightOpaque)
+    }
+
+    val sparkle = com.example.game.graphics.BootupPixelAssets.buildSparklePixelBuffer()
+    assertTrue(sparkle.pixels.count { (it ushr 24) > 0 } > 20)
+
+    // Deterministic timeline progression & physical tear expansion
+    assertEquals(com.example.game.graphics.BootupPhase.SILENCE, com.example.game.graphics.BootupPixelAssets.phaseAt(0.1f))
+    assertEquals(com.example.game.graphics.BootupPhase.BRAND_TEXT, com.example.game.graphics.BootupPixelAssets.phaseAt(1.0f))
+    assertEquals(com.example.game.graphics.BootupPhase.LOGO_MATERIALIZE, com.example.game.graphics.BootupPixelAssets.phaseAt(2.5f))
+    assertEquals(com.example.game.graphics.BootupPhase.LOGO_BURST, com.example.game.graphics.BootupPixelAssets.phaseAt(3.5f))
+    assertEquals(com.example.game.graphics.BootupPhase.SLASH, com.example.game.graphics.BootupPixelAssets.phaseAt(4.6f))
+    assertEquals(com.example.game.graphics.HandStage.PAUSE_TENSE, com.example.game.graphics.BootupPixelAssets.handStageAt(6.6f))
+    assertEquals(0f, com.example.game.graphics.BootupPixelAssets.tearOpenProgressAt(6.6f), 0.0001f)
+    assertTrue(com.example.game.graphics.BootupPixelAssets.tearOpenProgressAt(8.0f) > 0.2f)
+    assertTrue(com.example.game.graphics.BootupPixelAssets.tearOpenProgressAt(10.0f) >= 1.0f)
+  }
+
+  @Test
+  fun gameSettings_includesAmbientAudioControls_andSkyWildlifeSwitchesDayToNight() {
+    val settings = com.example.game.model.GameSettings()
+    assertTrue(settings.ambientEnabled)
+    assertEquals(0.45f, settings.ambientVolume, 0.001f)
+    assertEquals(com.example.game.model.ScreenRoute.BOOTUP, com.example.game.model.HudUiState().screen)
+
+    // White doves fly overhead during daytime, dark bats fly at night
+    val plaza = WorldMaps.getMap(MapId.ROYAL_PLAZA)
+    val life = com.example.game.engine.CityLifeController(kotlin.random.Random(99))
+    life.reset(initialHour = 10.0f)
+    assertTrue("Royal Plaza should spawn ambient sky birds", life.skyCreatures.size >= 10)
+    assertTrue("Daytime sky creatures must be doves (isBat == false)", life.skyCreatures.none { it.isBat })
+
+    val prevX = life.skyCreatures.first().x
+    life.step(
+      dt = 0.5f, currentMapId = MapId.ROYAL_PLAZA, map = plaza, gameHour = 10.5f,
+      playerX = 1536f, playerY = 1184f, playerCoins = 25, allowTheft = false,
+      onPickpocketSteal = { _, _ -> }, onPickpocketEscaped = { _, _ -> }
+    )
+    assertTrue("Sky dove should move smoothly across the plaza sky", life.skyCreatures.first().x != prevX)
+
+    // Transition to night -> doves switch to nocturnal bats
+    life.stepSkyCreatures(0.25f, 22.0f)
+    assertTrue("Nighttime sky creatures must switch to bats (isBat == true)", life.skyCreatures.all { it.isBat })
+
+    // Verify crisp pixel-art buffers for all 3 wing frames of both doves & bats
+    for (f in 0..2) {
+      val dove = com.example.game.graphics.PixelArtSprites.buildSkyCreatureBuffer(isBat = false, flapFrame = f)
+      val bat = com.example.game.graphics.PixelArtSprites.buildSkyCreatureBuffer(isBat = true, flapFrame = f)
+      assertTrue(dove.pixels.count { (it ushr 24) > 0 } > 40)
+      assertTrue(bat.pixels.count { (it ushr 24) > 0 } > 35)
     }
   }
 }

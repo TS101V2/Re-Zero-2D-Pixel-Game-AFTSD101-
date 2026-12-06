@@ -263,8 +263,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             settings.collect { s ->
                 audio.musicEnabled = s.musicEnabled
                 audio.sfxEnabled = s.sfxEnabled
+                audio.ambientEnabled = s.ambientEnabled
                 audio.musicVolume = s.musicVolume
                 audio.sfxVolume = s.sfxVolume
+                audio.ambientVolume = s.ambientVolume
                 musicManager.updateSettings(s.musicEnabled, s.musicVolume)
                 audio.externalMusicActive = musicManager.isPlayingBundledTrack()
             }
@@ -274,7 +276,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 hasAnySaveCache = slots.isNotEmpty()
             }
         }
-        switchMusicTheme("menu")
+        audio.menuFadeGain = 0f
+        musicManager.setFadeMultiplier(0f)
         startGameLoop()
     }
 
@@ -302,12 +305,68 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         audio.startMusic(theme)
     }
 
+    private fun syncAmbientTheme() {
+        when (_hudState.value.screen) {
+            ScreenRoute.BOOTUP -> {
+                if (audio.menuFadeGain > 0.01f) {
+                    audio.startAmbient("wind_night")
+                } else {
+                    audio.startAmbient("silence")
+                }
+            }
+            ScreenRoute.MAIN_MENU, ScreenRoute.RETURN_BY_DEATH -> audio.startAmbient("wind_night")
+            ScreenRoute.PLAYING -> {
+                val map = WorldMaps.getMap(currentMapId)
+                val phase = TimePhase.fromHour(cinematicDirector.hourOverride ?: gameHour)
+                when {
+                    map.isInterior -> audio.startAmbient("silence")
+                    phase == TimePhase.NIGHT -> audio.startAmbient("wind_night")
+                    else -> audio.startAmbient("plaza_breeze")
+                }
+            }
+        }
+    }
+
+    fun triggerBootupSfx(tag: String) {
+        audio.playSfx(tag)
+    }
+
+    fun updateBootupAudioFade(fraction: Float) {
+        val f = fraction.coerceIn(0f, 1f)
+        audio.menuFadeGain = f
+        musicManager.setFadeMultiplier(f)
+        if (f > 0.01f && _hudState.value.screen == ScreenRoute.BOOTUP) {
+            if (activeMusicTheme != "menu") {
+                switchMusicTheme("menu")
+            }
+            audio.startAmbient("wind_night")
+        }
+    }
+
+    fun completeBootupCinematic() {
+        audio.menuFadeGain = 1f
+        musicManager.setFadeMultiplier(1f)
+        _hudState.value = _hudState.value.copy(screen = ScreenRoute.MAIN_MENU)
+        syncMusicTheme()
+    }
+
     private fun syncMusicTheme() {
         val screen = _hudState.value.screen
         when (screen) {
-            ScreenRoute.MAIN_MENU -> switchMusicTheme("menu")
-            ScreenRoute.RETURN_BY_DEATH -> switchMusicTheme("rbd")
+            ScreenRoute.BOOTUP -> Unit
+            ScreenRoute.MAIN_MENU -> {
+                audio.menuFadeGain = 1f
+                musicManager.setFadeMultiplier(1f)
+                switchMusicTheme("menu")
+            }
+            ScreenRoute.RETURN_BY_DEATH -> {
+                audio.menuFadeGain = 1f
+                musicManager.setFadeMultiplier(1f)
+                switchMusicTheme("rbd")
+            }
             ScreenRoute.PLAYING -> {
+                audio.menuFadeGain = 1f
+                musicManager.setFadeMultiplier(1f)
                 val liveElsa = enemies.firstOrNull {
                     it.mapId == currentMapId && !it.defeated && it.archetype == EnemyArchetype.ELSA_BOSS
                 }
@@ -320,6 +379,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        syncAmbientTheme()
     }
 
     fun hasSavedGame(): Boolean = hasAnySaveCache
@@ -942,7 +1002,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             dialogue = null,
             activeCinematic = null
         )
-        switchMusicTheme("menu")
+        syncMusicTheme()
     }
 
     private fun initWorldForLoop(loop: Int, isReset: Boolean) {
@@ -1095,6 +1155,9 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         player.animTime += dt
         cinematicDirector.tick(dt)
         val effectiveHour = cinematicDirector.hourOverride ?: gameHour
+        if (currentMapId == MapId.ROYAL_PLAZA) {
+            cityLifeController.stepSkyCreatures(dt, effectiveHour)
+        }
         _hudState.value = _hudState.value.copy(
             activeCinematic = cinematicDirector.buildUiState(),
             mapId = currentMapId,
@@ -1170,6 +1233,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         val newPhase = TimePhase.fromHour(gameHour)
         if (prevPhase != newPhase) {
             applyNpcSchedules(newPhase)
+            syncAmbientTheme()
             when (newPhase) {
                 TimePhase.MORNING -> {
                     if (weather == WeatherType.LIGHT_RAIN || weather == WeatherType.MANA_SNOW) {

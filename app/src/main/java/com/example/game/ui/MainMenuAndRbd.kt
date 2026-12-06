@@ -1,15 +1,20 @@
 package com.example.game.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,17 +22,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,11 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -51,19 +61,30 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.data.SaveSlotEntity
 import com.example.game.model.GameSettings
 import com.example.game.model.HudUiState
+import com.example.ui.theme.CinzelDecorativeFontFamily
+import com.example.ui.theme.CormorantGaramondFontFamily
 import com.example.ui.theme.CrimsonBlood
 import com.example.ui.theme.DeepObsidian
 import com.example.ui.theme.EmiliaIce
 import com.example.ui.theme.ParchmentGold
 import com.example.ui.theme.RoyalSlate
 import com.example.ui.theme.SatellaViolet
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -73,137 +94,387 @@ import kotlin.math.sin
 @Composable
 fun MainMenuScreen(
     hasSavedGame: Boolean,
+    saveSlots: List<SaveSlotEntity> = emptyList(),
     settings: GameSettings,
     onContinue: () -> Unit,
+    onLoadSlot: (Int) -> Unit = {},
     onStartNew: () -> Unit,
     onUpdateSettings: (GameSettings) -> Unit
 ) {
     var showSettings by remember { mutableStateOf(false) }
     var showCredits by remember { mutableStateOf(false) }
+    var showLoadSave by remember { mutableStateOf(false) }
+    var selectedMenuKey by remember(hasSavedGame) {
+        mutableStateOf(if (hasSavedGame) "continue" else "start")
+    }
 
-    val inf = rememberInfiniteTransition(label = "menu_particles")
-    val phase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(tween(9000), RepeatMode.Restart),
-        label = "phase"
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var lastNs = withFrameNanos { it }
+        while (true) {
+            val nowNs = withFrameNanos { it }
+            val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastNs = nowNs
+            elapsedSec += dt
+        }
+    }
+
+    // Constant gentle camera panning + subtle breathing zoom drift
+    val panX = sin(elapsedSec * 0.21f) * 24f
+    val panY = cos(elapsedSec * 0.16f) * 14f
+    val bgZoom = 1.08f + 0.018f * sin(elapsedSec * 0.25f)
+
+    // Layered dark-fantasy exposure breathing + erratic light/shadow flickering
+    val breath = 0.5f + 0.5f * sin(elapsedSec * 0.68f)
+    val gate = ((sin(elapsedSec * 2.15f) + sin(elapsedSec * 3.65f)) * 0.5f).coerceAtLeast(0f)
+    val erraticWave = abs(sin(elapsedSec * 16.4f) * cos(elapsedSec * 27.8f))
+    val surgeFlicker = gate * erraticWave
+    val shadowDip = if (sin(elapsedSec * 4.9f) > 0.72f && cos(elapsedSec * 21.3f) > 0.15f) {
+        0.34f * abs(sin(elapsedSec * 37f))
+    } else {
+        0f
+    }
+    val exposureWave = (breath * 0.52f + surgeFlicker * 0.78f - shadowDip).coerceIn(-0.26f, 1.25f)
+    val exposureScale = (1.03f + exposureWave * 0.28f).coerceIn(0.80f, 1.38f)
+    val exposureLift = (exposureWave * 16f - shadowDip * 26f).coerceIn(-18f, 24f)
+    val crimsonWarmth = (surgeFlicker * 16f + breath * 6f).coerceIn(0f, 20f)
+
+    val bgColorMatrix = ColorMatrix(
+        floatArrayOf(
+            exposureScale + crimsonWarmth * 0.005f, 0f, 0f, 0f, exposureLift + crimsonWarmth * 0.55f,
+            0f, exposureScale * 0.95f, 0f, 0f, exposureLift,
+            0f, 0f, exposureScale * 0.96f, 0f, exposureLift,
+            0f, 0f, 0f, 1f, 0f
+        )
     )
 
-    Box(modifier = Modifier.fillMaxSize().background(DeepObsidian)) {
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF030205))) {
+        // Sole main-menu artwork with dynamic exposure & subtle camera pan
         Image(
-            painter = painterResource(id = R.drawable.img_hero_banner),
-            contentDescription = "Lugunica Royal Capital Banner",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
+            painter = painterResource(id = R.drawable.img_hero_menu_alt),
+            contentDescription = "Re:Zero Crimson Reflection",
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = bgZoom
+                    scaleY = bgZoom
+                    translationX = panX
+                    translationY = panY
+                },
+            contentScale = ContentScale.Crop,
+            colorFilter = ColorFilter.colorMatrix(bgColorMatrix)
         )
 
+        // Heavy obsidian ambience, flickering shadow veils, crimson-ash glow & drifting motes
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            val maxR = maxOf(w, h) * 0.76f
+
+            // Subtle dark column framing in the center abyss + deeper edges for crisp typography
             drawRect(
                 Brush.horizontalGradient(
-                    listOf(Color(0xD4060B1E), Color(0x660B1536), Color(0xCC060B1E))
+                    0.00f to Color(0x9E020105),
+                    0.22f to Color(0x36020105),
+                    0.50f to Color(0x8E030206),
+                    0.78f to Color(0x36020105),
+                    1.00f to Color(0x9E020105)
                 )
             )
-            for (i in 0 until 24) {
-                val px = ((i * 151f + sin(phase + i) * 35f) % size.width + size.width) % size.width
-                val py = ((i * 97f - phase * 40f + cos(phase + i * 0.7f) * 20f) % size.height + size.height) % size.height
-                val col = if (i % 2 == 0) RetroPixelGold else EmiliaIce
-                drawCircle(col.copy(alpha = 0.45f), radius = (3f + (i % 3)), center = Offset(px, py))
+            drawRect(
+                Brush.radialGradient(
+                    colors = listOf(Color(0x28040206), Color(0x6E030206), Color(0xD8020104)),
+                    center = Offset(cx, cy),
+                    radius = maxR
+                )
+            )
+
+            // Flickering dark ambience + brief crimson-pale exposure flash surges
+            val ambientDarkAlpha = (0.09f + (1f - breath) * 0.11f + shadowDip * 0.55f).coerceIn(0.06f, 0.38f)
+            drawRect(Color(0xFF020104).copy(alpha = ambientDarkAlpha))
+
+            val flashAlpha = (surgeFlicker * 0.14f + breath * 0.04f).coerceIn(0f, 0.19f)
+            if (flashAlpha > 0.005f) {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF9E1B2B).copy(alpha = flashAlpha * 0.65f),
+                            Color(0xFF3F0D18).copy(alpha = flashAlpha * 0.35f),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx, cy * 0.75f),
+                        radius = maxR * 0.78f
+                    )
+                )
+            }
+
+            // Drifting cold ash snow & slow rising crimson embers
+            for (i in 0 until 40) {
+                if (i % 4 == 0) {
+                    // Rising dim crimson ember
+                    val speed = 15f + (i % 5) * 5.5f
+                    val sway = cos(elapsedSec * 1.3f + i * 1.1f) * 18f
+                    val ex = ((i * 197f + sway) % w + w) % w
+                    val ey = ((h - (elapsedSec * speed + i * 71f) % h) + h) % h
+                    val r = 2.0f + (i % 3) * 0.9f
+                    val emberAlpha = (0.14f + surgeFlicker * 0.26f).coerceIn(0.10f, 0.42f)
+                    drawCircle(
+                        color = Color(0xFFE11D48).copy(alpha = emberAlpha),
+                        radius = r,
+                        center = Offset(ex, ey)
+                    )
+                } else {
+                    // Falling pale ash / snow mote
+                    val speed = 14f + (i % 6) * 5.0f
+                    val sway = sin(elapsedSec * 1.05f + i * 0.85f) * (10f + (i % 3) * 5f)
+                    val sx = ((i * 163f + sway + elapsedSec * ((i % 3) - 1) * 5f) % w + w) % w
+                    val sy = ((i * 83f + elapsedSec * speed) % h + h) % h
+                    val pSize = if (i % 5 == 0) 4.2f else 2.5f
+                    val col = if (i % 7 == 0) Color(0xFFD6C7B2) else Color(0xFFF3EFE6)
+                    val moteAlpha = (0.09f + (i % 4) * 0.035f + breath * 0.03f).coerceAtMost(0.24f)
+                    drawRect(
+                        color = col.copy(alpha = moteAlpha),
+                        topLeft = Offset(sx, sy),
+                        size = Size(pSize, pSize)
+                    )
+                }
             }
         }
 
-        Row(
+        val heroShadow = Shadow(
+            color = Color(0xF2020104),
+            offset = Offset(0f, 4f),
+            blurRadius = 10f
+        )
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(horizontal = 36.dp, vertical = 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(32.dp)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
+            val isCompactHeight = maxHeight < 460.dp
+            val titleSize = if (isCompactHeight) 36.sp else 48.sp
+            val titleLineHeight = if (isCompactHeight) 40.sp else 54.sp
+            val subtitleSize = if (isCompactHeight) 18.sp else 23.sp
+            val taglineSize = if (isCompactHeight) 13.sp else 15.sp
+            val menuItemFontSize = if (isCompactHeight) 16.sp else 19.sp
+            val menuRowHeight = if (isCompactHeight) 48.dp else 50.dp
+            val headerToMenuGap = if (isCompactHeight) 10.dp else 22.dp
+            val menuItemSpacing = if (isCompactHeight) 0.dp else 4.dp
+            val shimmerPhase = 0.86f + 0.14f * sin(elapsedSec * 4.2f)
+
             Column(
-                modifier = Modifier.weight(1.15f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.Start
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                RetroPixelBox(
-                    borderColor = EmiliaIce,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                Text(
+                    text = stringResource(R.string.game_title),
+                    style = TextStyle(
+                        fontFamily = CinzelDecorativeFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = titleSize,
+                        lineHeight = titleLineHeight,
+                        letterSpacing = 3.2.sp,
+                        shadow = heroShadow
+                    ),
+                    color = Color(0xFFEAD7B0),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
+                Text(
+                    text = "- ${stringResource(R.string.game_subtitle)}",
+                    style = TextStyle(
+                        fontFamily = CormorantGaramondFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = subtitleSize,
+                        lineHeight = subtitleSize * 1.2f,
+                        letterSpacing = 1.2.sp,
+                        shadow = heroShadow
+                    ),
+                    color = Color(0xFFF4EFE6),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 3.dp else 6.dp))
+                Text(
+                    text = stringResource(R.string.game_tagline),
+                    style = TextStyle(
+                        fontFamily = CormorantGaramondFontFamily,
+                        fontStyle = FontStyle.Italic,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = taglineSize,
+                        lineHeight = taglineSize * 1.3f,
+                        letterSpacing = 0.7.sp,
+                        shadow = heroShadow
+                    ),
+                    color = Color(0xFFC8C0B4),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(headerToMenuGap))
+
+                Column(
+                    modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(menuItemSpacing)
                 ) {
-                    Text(
-                        text = "16-BIT HD PIXEL RPG • VOL. 1 & MANOR",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmiliaIce
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = "RE:ZERO",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = RetroPixelGold
-                )
-                Text(
-                    text = "THE RETURNING WORLD",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "Explore golden-hour Lugunica, forge bonds across Roswaal Domain, and shatter fate through Return by Death.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White,
-                    modifier = Modifier.widthIn(max = 460.dp)
-                )
-            }
-
-            RetroPixelBox(
-                modifier = Modifier.weight(0.85f).widthIn(max = 380.dp),
-                borderColor = RetroPixelGold,
-                contentPadding = PaddingValues(18.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "▶ SELECT DESTINY",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = RetroPixelGold
-                    )
-
                     if (hasSavedGame) {
-                        RetroPixelButton(
-                            text = "▶ ${stringResource(R.string.btn_continue).uppercase()}",
-                            onClick = onContinue,
-                            accent = true,
-                            modifier = Modifier.fillMaxWidth().testTag("continue_button")
+                        SoulsMenuButton(
+                            text = stringResource(R.string.btn_continue),
+                            selected = selectedMenuKey == "continue",
+                            shimmerAlpha = shimmerPhase,
+                            fontSize = menuItemFontSize,
+                            minHeightDp = menuRowHeight.value,
+                            onSelect = { selectedMenuKey = "continue" },
+                            onClick = {
+                                selectedMenuKey = "continue"
+                                onContinue()
+                            },
+                            modifier = Modifier.testTag("continue_button")
                         )
                     }
 
-                    RetroPixelButton(
-                        text = "▶ ${stringResource(R.string.btn_start_game).uppercase()}",
-                        onClick = onStartNew,
-                        accent = !hasSavedGame,
-                        modifier = Modifier.fillMaxWidth().testTag("start_game_button")
+                    SoulsMenuButton(
+                        text = stringResource(R.string.btn_start_game),
+                        selected = selectedMenuKey == "start",
+                        shimmerAlpha = shimmerPhase,
+                        fontSize = menuItemFontSize,
+                        minHeightDp = menuRowHeight.value,
+                        onSelect = { selectedMenuKey = "start" },
+                        onClick = {
+                            selectedMenuKey = "start"
+                            onStartNew()
+                        },
+                        modifier = Modifier.testTag("start_game_button")
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        RetroPixelButton(
-                            text = stringResource(R.string.btn_settings).uppercase(),
-                            onClick = { showSettings = true },
-                            modifier = Modifier.weight(1f).testTag("settings_button")
-                        )
-                        RetroPixelButton(
-                            text = stringResource(R.string.btn_credits).uppercase(),
-                            onClick = { showCredits = true },
-                            modifier = Modifier.weight(1f).testTag("credits_button")
-                        )
-                    }
+                    SoulsMenuButton(
+                        text = stringResource(R.string.btn_load_save),
+                        selected = selectedMenuKey == "load",
+                        shimmerAlpha = shimmerPhase,
+                        fontSize = menuItemFontSize,
+                        minHeightDp = menuRowHeight.value,
+                        onSelect = { selectedMenuKey = "load" },
+                        onClick = {
+                            selectedMenuKey = "load"
+                            showLoadSave = true
+                        },
+                        modifier = Modifier.testTag("load_save_button")
+                    )
+
+                    SoulsMenuButton(
+                        text = stringResource(R.string.btn_settings),
+                        selected = selectedMenuKey == "settings",
+                        shimmerAlpha = shimmerPhase,
+                        fontSize = menuItemFontSize,
+                        minHeightDp = menuRowHeight.value,
+                        onSelect = { selectedMenuKey = "settings" },
+                        onClick = {
+                            selectedMenuKey = "settings"
+                            showSettings = true
+                        },
+                        modifier = Modifier.testTag("settings_button")
+                    )
+
+                    SoulsMenuButton(
+                        text = stringResource(R.string.btn_credits),
+                        selected = selectedMenuKey == "credits",
+                        shimmerAlpha = shimmerPhase,
+                        fontSize = menuItemFontSize,
+                        minHeightDp = menuRowHeight.value,
+                        onSelect = { selectedMenuKey = "credits" },
+                        onClick = {
+                            selectedMenuKey = "credits"
+                            showCredits = true
+                        },
+                        modifier = Modifier.testTag("credits_button")
+                    )
                 }
             }
         }
+    }
+
+    if (showLoadSave) {
+        val slotMap = saveSlots.associateBy { it.slotId }
+        val fmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+        AlertDialog(
+            onDismissRequest = { showLoadSave = false },
+            containerColor = RoyalSlate,
+            title = { Text("LOAD SAVE", style = MaterialTheme.typography.titleMedium, color = ParchmentGold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (saveSlots.isEmpty()) {
+                        Text(
+                            text = "No saved timelines found yet. Start a journey or save at a crystal to record a slot.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EmiliaIce
+                        )
+                    }
+                    for (slotId in listOf(0, 1, 2, 3)) {
+                        val entity = slotMap[slotId]
+                        val slotTitle = if (slotId == 0) "AUTO-SAVE" else "MEMORY SLOT $slotId"
+                        RetroPixelBox(
+                            borderColor = if (entity != null) RetroPixelGold else RetroPixelRim.copy(alpha = 0.4f),
+                            contentPadding = PaddingValues(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(slotTitle, style = MaterialTheme.typography.labelLarge, color = RetroPixelGold)
+                                    if (entity != null) {
+                                        Text(
+                                            "Loop #${entity.loopNumber} • ${entity.mapName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            fmt.format(Date(entity.savedAtMillis)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmiliaIce
+                                        )
+                                    } else {
+                                        Text("Empty Slot", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+                                    }
+                                }
+                                if (entity != null) {
+                                    RetroPixelButton(
+                                        text = "LOAD",
+                                        onClick = {
+                                            showLoadSave = false
+                                            onLoadSlot(slotId)
+                                        },
+                                        accent = true,
+                                        modifier = Modifier.testTag("title_load_slot_$slotId")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLoadSave = false }) {
+                    Text("CLOSE", style = MaterialTheme.typography.labelLarge, color = ParchmentGold)
+                }
+            }
+        )
     }
 
     if (showSettings) {
@@ -212,7 +483,7 @@ fun MainMenuScreen(
             containerColor = RoyalSlate,
             title = { Text("SETTINGS", style = MaterialTheme.typography.titleMedium, color = ParchmentGold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Music", color = Color.White)
                         Switch(checked = settings.musicEnabled, onCheckedChange = { onUpdateSettings(settings.copy(musicEnabled = it)) })
@@ -223,6 +494,11 @@ fun MainMenuScreen(
                         Switch(checked = settings.sfxEnabled, onCheckedChange = { onUpdateSettings(settings.copy(sfxEnabled = it)) })
                     }
                     Slider(value = settings.sfxVolume, onValueChange = { onUpdateSettings(settings.copy(sfxVolume = it)) })
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ambient Audio", color = Color.White)
+                        Switch(checked = settings.ambientEnabled, onCheckedChange = { onUpdateSettings(settings.copy(ambientEnabled = it)) })
+                    }
+                    Slider(value = settings.ambientVolume, onValueChange = { onUpdateSettings(settings.copy(ambientVolume = it)) })
                 }
             },
             confirmButton = {
@@ -247,6 +523,115 @@ fun MainMenuScreen(
             confirmButton = {
                 TextButton(onClick = { showCredits = false }) { Text("CLOSE", style = MaterialTheme.typography.labelLarge, color = ParchmentGold) }
             }
+        )
+    }
+}
+
+@Composable
+private fun SoulsMenuButton(
+    text: String,
+    selected: Boolean,
+    shimmerAlpha: Float,
+    fontSize: TextUnit,
+    minHeightDp: Float,
+    onSelect: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    LaunchedEffect(isHovered) {
+        if (isHovered) onSelect()
+    }
+
+    val isHighlighted = selected || isHovered || isPressed
+    val highlightAnim by animateFloatAsState(
+        targetValue = if (isHighlighted) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "soulsHighlight"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isHighlighted) Color(0xFFFAF5EA) else Color(0xFFBDB5A6),
+        animationSpec = tween(durationMillis = 160),
+        label = "soulsTextColor"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeightDp.dp)
+            .hoverable(interactionSource = interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .drawBehind {
+                if (highlightAnim > 0.01f) {
+                    val bandAlpha = highlightAnim * shimmerAlpha
+                    val insetY = 5.dp.toPx()
+                    val topY = insetY
+                    val bottomY = (size.height - insetY).coerceAtLeast(topY + 2f)
+
+                    // Horizontal smoky warm-ash gradient highlight band fading toward edges
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0.00f to Color.Transparent,
+                            0.14f to Color(0xFF8C7F6C).copy(alpha = 0.18f * bandAlpha),
+                            0.50f to Color(0xFFB3A58E).copy(alpha = 0.38f * bandAlpha),
+                            0.86f to Color(0xFF8C7F6C).copy(alpha = 0.18f * bandAlpha),
+                            1.00f to Color.Transparent
+                        ),
+                        topLeft = Offset(0f, topY),
+                        size = Size(size.width, bottomY - topY)
+                    )
+
+                    // Crisp top & bottom tapered hairline bars flanking the active menu option
+                    val lineBrush = Brush.horizontalGradient(
+                        0.00f to Color.Transparent,
+                        0.15f to Color(0xFFD6CBB8).copy(alpha = 0.50f * bandAlpha),
+                        0.50f to Color(0xFFF3EBDC).copy(alpha = 0.90f * bandAlpha),
+                        0.85f to Color(0xFFD6CBB8).copy(alpha = 0.50f * bandAlpha),
+                        1.00f to Color.Transparent
+                    )
+                    val strokePx = 1.1.dp.toPx()
+                    drawLine(
+                        brush = lineBrush,
+                        start = Offset(0f, topY),
+                        end = Offset(size.width, topY),
+                        strokeWidth = strokePx
+                    )
+                    drawLine(
+                        brush = lineBrush,
+                        start = Offset(0f, bottomY),
+                        end = Offset(size.width, bottomY),
+                        strokeWidth = strokePx
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text.uppercase(),
+            style = TextStyle(
+                fontFamily = CormorantGaramondFontFamily,
+                fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = fontSize,
+                letterSpacing = 2.8.sp,
+                shadow = Shadow(
+                    color = Color(0xF0020104),
+                    offset = Offset(0f, 3f),
+                    blurRadius = 8f
+                )
+            ),
+            color = textColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 20.dp)
         )
     }
 }
