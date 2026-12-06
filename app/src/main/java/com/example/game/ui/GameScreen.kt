@@ -151,7 +151,7 @@ private fun GamePlayScreen(
     BackHandler(enabled = true) {
         when {
             showExpandedMiniMap -> showExpandedMiniMap = false
-            hud.activeCutscene != null -> engine.advanceCutscene()
+            hud.activeCinematic != null -> engine.advanceCutscene()
             hud.openMenuTab != null -> engine.openMenu(null)
             hud.dialogue != null -> engine.advanceDialogue()
             else -> engine.openMenu("PAUSE")
@@ -171,10 +171,11 @@ private fun GamePlayScreen(
                 val isUp = ev.type == KeyEventType.KeyUp
                 if (!isDown && !isUp) return@onPreviewKeyEvent false
 
-                if (hud.activeCutscene != null) {
+                if (hud.activeCinematic != null) {
                     return@onPreviewKeyEvent when (ev.key) {
                         Key.Spacebar, Key.Enter, Key.E -> { if (isDown) engine.advanceCutscene(); true }
                         Key.Escape -> { if (isDown) engine.skipCutscene(); true }
+                        Key.F -> { if (isDown) engine.toggleCinematicSpeed(); true }
                         else -> true
                     }
                 }
@@ -243,18 +244,19 @@ private fun GamePlayScreen(
         // 1. Live 2D HD Pixel-Art World Canvas
         WorldCanvasView(engine = engine, modifier = Modifier.fillMaxSize())
 
-        // 2. Retro Dark-Blue Pixel Top HUD
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .safeDrawingPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+        // 2. Retro Dark-Blue Pixel Top HUD (hidden during live cinematics for unobstructed letterbox framing)
+        if (hud.activeCinematic == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .safeDrawingPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
                 // Top-Left: Retro Dark-Blue Fighter Card with Pixel-Bordered Portrait Box
                 RetroPixelBox(
                     modifier = Modifier.width(236.dp),
@@ -526,7 +528,7 @@ private fun GamePlayScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ComboCounterHud(hud = hud)
-                        if (hud.dialogue == null && hud.activeCutscene == null && hud.openMenuTab == null) {
+                        if (hud.dialogue == null && hud.activeCinematic == null && hud.openMenuTab == null) {
                             MiniMapWidget(
                                 engine = engine,
                                 hud = hud,
@@ -535,6 +537,7 @@ private fun GamePlayScreen(
                         }
                     }
                 }
+            }
             }
         }
 
@@ -594,7 +597,7 @@ private fun GamePlayScreen(
         }
 
         // 3. Ergonomic Landscape Touch Controls (Multi-pointer Circular Action Ring + Left-Handed Mirror)
-        if (hud.activeCutscene == null && hud.dialogue == null && hud.openMenuTab == null) {
+        if (hud.activeCinematic == null && hud.dialogue == null && hud.openMenuTab == null) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -704,7 +707,7 @@ private fun GamePlayScreen(
             }
         }
 
-        if (showExpandedMiniMap && hud.dialogue == null && hud.activeCutscene == null && hud.openMenuTab == null) {
+        if (showExpandedMiniMap && hud.dialogue == null && hud.activeCinematic == null && hud.openMenuTab == null) {
             ExpandedMiniMapModal(
                 engine = engine,
                 hud = hud,
@@ -752,11 +755,12 @@ private fun GamePlayScreen(
             )
         }
 
-        if (hud.activeCutscene != null) {
-            CutsceneOverlay(
-                cutscene = hud.activeCutscene,
+        if (hud.activeCinematic != null) {
+            CinematicOverlay(
+                cinematic = hud.activeCinematic,
                 onAdvance = { engine.advanceCutscene() },
-                onSkip = { engine.skipCutscene() }
+                onSkip = { engine.skipCutscene() },
+                onToggleSpeed = { engine.toggleCinematicSpeed() }
             )
         }
     }

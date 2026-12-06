@@ -87,7 +87,8 @@ enum class MapId(
     LOOT_CELLAR("Old Man Rom's Loot Cellar", "Dim Tavern & Fence Interior", "cellar"),
     CAPITAL_INN("Silver Dragon Inn", "Warm Hearth & Guest Quarters", "inn"),
     FOREST_PATH("Lugunica Forest Trail", "Mabeast Woods & River Bridge", "forest"),
-    ROSWALL_COURTYARD("Roswaal Manor Courtyard", "Maid Gardens & Sanctuary Gate", "manor")
+    ROSWALL_COURTYARD("Roswaal Manor Courtyard", "Maid Gardens & Sanctuary Gate", "manor"),
+    KONBINI_STORE("Late-Night Konbini", "Convenience Store — Japan", "inn")
 }
 
 enum class WeatherType(val label: String) {
@@ -118,7 +119,8 @@ enum class TimePhase(val label: String, val startHour: Float) {
 }
 
 enum class AnimState {
-    IDLE, WALK, RUN, ATTACK, KICK, GUARD, PUSH, DODGE, INTERACT, HURT, DEAD
+    IDLE, WALK, RUN, ATTACK, KICK, GUARD, PUSH, DODGE, INTERACT, HURT, DEAD,
+    TALK, GESTURE, JUMP, FALL, GET_UP, CAST
 }
 
 enum class CombatActionState {
@@ -309,7 +311,20 @@ enum class PropType {
     ROCK_MOSS,
     WOOD_FENCE,
     CLOTHESLINE,
-    MUSHROOM_LOG
+    MUSHROOM_LOG,
+    KONBINI_SHELF,
+    KONBINI_FRIDGE,
+    KONBINI_COUNTER,
+    KONBINI_BAG,
+    KONBINI_SLIDING_DOOR,
+    KONBINI_WINDOW_WALL,
+    KONBINI_BACK_SHELF,
+    KONBINI_FREEZER,
+    KONBINI_MAGAZINE_RACK,
+    KONBINI_COFFEE_TRASH,
+    KONBINI_EAT_IN,
+    KONBINI_SIGN_BOARD,
+    INSIGNIA_RELIC
 }
 
 enum class ScreenRoute {

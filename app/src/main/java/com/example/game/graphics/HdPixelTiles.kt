@@ -35,6 +35,11 @@ object HdPixelTiles {
                 drawTreeCanopy64(pb)
             }
             "fountain" -> drawPlazaGold64(pb, variant)
+            "konbini_floor" -> drawKonbiniFloor64(pb, variant)
+            "konbini_wall" -> drawKonbiniWall64(pb, variant)
+            "konbini_window" -> drawKonbiniWindow64(pb, variant)
+            "konbini_sidewalk" -> drawKonbiniSidewalk64(pb, variant)
+            "asphalt" -> drawAsphalt64(pb, variant)
             else -> drawCobble64(pb, variant)
         }
         return pb.toBitmap()
@@ -250,14 +255,14 @@ object HdPixelTiles {
         pb.leafCluster(32f, 20f, 20f, 0xFF16381C.toInt(), 0xFF295E31.toInt(), 0xFF468C49.toInt(), 0xFF71BA68.toInt())
     }
 
-    fun renderPropBitmap(type: PropType, opened: Boolean, animFrame: Int): Bitmap {
+    fun renderPropBitmap(type: PropType, opened: Boolean, animFrame: Int, variant: Int = 0): Bitmap {
         return when (type) {
             PropType.FOUNTAIN_PLAZA -> renderFountain192(animFrame)
             PropType.BUILDING_RED_INN -> renderBuilding256x224(style = 0)
             PropType.BUILDING_BLUE_SHOP -> renderBuilding256x224(style = 1)
             PropType.BUILDING_MANOR -> renderBuilding256x224(style = 2)
             PropType.TREE_LUSH -> renderTree128x160()
-            PropType.STALL_ABBLE, PropType.STALL_POTION -> renderStall128x96(type == PropType.STALL_ABBLE, animFrame)
+            PropType.STALL_ABBLE, PropType.STALL_POTION, PropType.SHOP_STALL -> renderStall128x96(type == PropType.STALL_ABBLE, animFrame)
             PropType.POTTED_PLANT -> renderPottedPlant64()
             PropType.LANTERN -> renderLantern64(animFrame)
             PropType.WOOD_BENCH -> renderBench64()
@@ -269,13 +274,26 @@ object HdPixelTiles {
             PropType.NOTICE_BOARD, PropType.SIGNPOST -> renderSignpost64(type == PropType.NOTICE_BOARD)
             PropType.GARDEN_FLOWER -> renderGardenFlower64()
             PropType.WOOD_TABLE -> renderWoodTable64()
-            PropType.BOOKSHELF -> renderBookshelf64()
+            PropType.BOOKSHELF, PropType.INN_COUNTER -> renderBookshelf64()
             PropType.RUG_CARPET -> renderRugCarpet64()
             PropType.BUSH_CLUSTER -> renderBushCluster64()
             PropType.ROCK_MOSS -> renderRockMoss64()
             PropType.WOOD_FENCE -> renderWoodFence64()
             PropType.CLOTHESLINE -> renderClothesline64()
             PropType.MUSHROOM_LOG -> renderMushroomLog64()
+            PropType.KONBINI_SHELF -> renderKonbiniShelf64(variant)
+            PropType.KONBINI_FRIDGE -> renderKonbiniFridge96x72(animFrame)
+            PropType.KONBINI_COUNTER -> renderKonbiniCounter128x64()
+            PropType.KONBINI_BAG -> renderKonbiniBag64()
+            PropType.KONBINI_SLIDING_DOOR -> renderKonbiniSlidingDoor128x72(opened)
+            PropType.KONBINI_WINDOW_WALL -> renderKonbiniWindowWall128x64(variant)
+            PropType.KONBINI_BACK_SHELF -> renderKonbiniBackShelf96x64()
+            PropType.KONBINI_FREEZER -> renderKonbiniFreezer64(animFrame)
+            PropType.KONBINI_MAGAZINE_RACK -> renderKonbiniMagazineRack64(variant)
+            PropType.KONBINI_COFFEE_TRASH -> renderKonbiniCoffeeTrash96x64()
+            PropType.KONBINI_EAT_IN -> renderKonbiniEatIn80x64()
+            PropType.KONBINI_SIGN_BOARD -> renderKonbiniSignBoard48x56()
+            PropType.INSIGNIA_RELIC -> renderInsigniaRelic64(animFrame)
             else -> PixelBuffer(64, 64).toBitmap()
         }
     }
@@ -806,6 +824,361 @@ object HdPixelTiles {
             pb.ellipseShaded(mx, my, rad, rad * 0.65f, 0xFFD93B48.toInt(), 0xFFFF7A85.toInt(), 0xFF8C1D27.toInt(), INK)
             pb.px(mx.toInt(), (my - 1).toInt(), 0xFFFFFFFF.toInt())
         }
+        return pb.toBitmap()
+    }
+
+    private fun drawKonbiniFloor64(pb: PixelBuffer, variant: Int) {
+        // Warm bright ivory/cream ceramic Konbini tiles matching Lawson interior reference
+        val tileA = 0xFFF4EDE4.toInt()
+        val tileB = 0xFFEDE4D8.toInt()
+        val grout = 0xFFD4C9BC.toInt()
+        pb.rect(0, 0, 64, 64, grout)
+        pb.rect(1, 1, 30, 30, tileA)
+        pb.rect(33, 1, 30, 30, tileB)
+        pb.rect(1, 33, 30, 30, tileB)
+        pb.rect(33, 33, 30, 30, tileA)
+        // Subtle glossy tile corner sheen
+        pb.rect(2, 2, 28, 2, 0xFFFFFBF5.toInt())
+        pb.rect(34, 34, 28, 2, 0xFFFFFBF5.toInt())
+        if (variant == 1) {
+            pb.rect(8, 8, 12, 3, 0xFFFFFFFF.toInt())
+            pb.rect(40, 40, 10, 3, 0xFFFFFFFF.toInt())
+        }
+    }
+
+    private fun drawKonbiniWall64(pb: PixelBuffer, variant: Int) {
+        // Clean store interior wall w/ cobalt-blue & white Lawson fascia band + charcoal frame
+        pb.rect(0, 0, 64, 64, 0xFFECE8E2.toInt())
+        pb.rect(0, 0, 64, 5, 0xFF282E3B.toInt())
+        pb.rect(0, 5, 64, 11, 0xFF1D4ED8.toInt())
+        pb.rect(0, 16, 64, 4, 0xFFFFFFFF.toInt())
+        pb.rect(0, 20, 64, 3, 0xFF2563EB.toInt())
+        pb.rect(0, 56, 64, 8, 0xFF94A3B8.toInt())
+        when (variant and 3) {
+            1 -> {
+                // Staff back-room door & AC grille
+                pb.roundedStone(18, 26, 28, 36, 0xFFCBD5E1.toInt(), 0xFFE2E8F0.toInt(), 0xFF94A3B8.toInt(), INK)
+                pb.rect(24, 32, 16, 10, 0xFF93C5FD.toInt())
+                pb.rect(41, 44, 3, 4, 0xFF334155.toInt())
+            }
+            2 -> {
+                // Illuminated promo menu / skyline poster
+                pb.roundedStone(14, 26, 36, 26, 0xFF1E3A8A.toInt(), 0xFF3B82F6.toInt(), 0xFF0F172A.toInt(), INK)
+                pb.rect(18, 30, 28, 12, 0xFFBAE6FD.toInt())
+                pb.rect(22, 36, 20, 6, 0xFFF59E0B.toInt())
+            }
+            3 -> {
+                // Overhead glowing "KONBINI" marquee strip
+                pb.rect(4, 6, 56, 9, 0xFF1E40AF.toInt())
+                pb.rect(8, 8, 48, 5, 0xFFFFFFFF.toInt())
+                pb.rect(12, 9, 40, 3, 0xFF38BDF8.toInt())
+            }
+            else -> {
+                pb.rect(0, 24, 64, 2, 0xFFD6D0C7.toInt())
+            }
+        }
+    }
+
+    private fun drawKonbiniWindow64(pb: PixelBuffer, variant: Int) {
+        // Storefront glass curtain wall with steel mullions, blue Lawson stripe, and warm floor reflection
+        pb.rect(0, 0, 64, 64, 0xFFD9D3CB.toInt())
+        pb.rect(0, 0, 64, 6, 0xFF2B3140.toInt())
+        pb.rect(2, 6, 60, 36, 0xFF7DD3FC.toInt())
+        pb.rect(4, 8, 56, 32, 0xFFBAE6FD.toInt())
+        // Horizontal blue Lawson window frosting stripe
+        pb.rect(2, 22, 60, 5, 0xFF2563EB.toInt())
+        pb.rect(2, 27, 60, 2, 0xFFFFFFFF.toInt())
+        // Steel vertical mullion dividers
+        pb.rect(0, 6, 3, 38, 0xFF334155.toInt())
+        pb.rect(61, 6, 3, 38, 0xFF334155.toInt())
+        // Lower brick/cream kneewall sill
+        pb.rect(0, 42, 64, 22, 0xFFE5DFD5.toInt())
+        pb.rect(0, 42, 64, 3, 0xFF475569.toInt())
+        pb.rect(0, 58, 64, 6, 0xFF94A3B8.toInt())
+        if ((variant and 1) == 1) {
+            // Window food poster (Onigiri / Promo banner)
+            pb.roundedStone(18, 12, 28, 26, 0xFFF8FAFC.toInt(), 0xFFFFFFFF.toInt(), 0xFFCBD5E1.toInt(), INK)
+            pb.ellipse(32f, 25f, 7f, 6f, 0xFFFFFFFF.toInt())
+            pb.rect(29, 27, 6, 4, 0xFF1E293B.toInt())
+        }
+    }
+
+    private fun drawKonbiniSidewalk64(pb: PixelBuffer, variant: Int) {
+        // Light concrete sidewalk apron outside storefront w/ tactile yellow strip option
+        pb.rect(0, 0, 64, 64, 0xFF8B929E.toInt())
+        pb.rect(1, 1, 30, 30, 0xFFAAB2BF.toInt())
+        pb.rect(33, 1, 30, 30, 0xFF9FA7B5.toInt())
+        pb.rect(1, 33, 30, 30, 0xFF9FA7B5.toInt())
+        pb.rect(33, 33, 30, 30, 0xFFAAB2BF.toInt())
+        pb.rect(0, 60, 64, 4, 0xFF64748B.toInt())
+        if (variant == 3) {
+            // Yellow tactile entryway tiles right outside sliding doors
+            pb.rect(6, 12, 52, 22, 0xFFFACC15.toInt())
+            pb.rect(6, 34, 52, 3, 0xFFCA8A04.toInt())
+            for (tx in 10..52 step 6) {
+                pb.px(tx, 18, 0xFFFEF08A.toInt())
+                pb.px(tx, 26, 0xFFFEF08A.toInt())
+            }
+        }
+    }
+
+    private fun drawAsphalt64(pb: PixelBuffer, variant: Int) {
+        pb.rectDither(0, 0, 64, 64, 0xFF1D2230.toInt(), 0xFF252B3B.toInt(), density = 2)
+        if (variant == 0) {
+            pb.rect(18, 28, 28, 5, 0xFFE2E8F0.toInt())
+        }
+        pb.rect(0, 0, 64, 2, 0xFF334155.toInt())
+    }
+
+    private fun renderKonbiniShelf64(variant: Int): Bitmap {
+        val pb = PixelBuffer(64, 80)
+        // Double-sided supermarket gondola rack with blue Lawson aisle header sign
+        pb.rect(8, 72, 48, 6, 0x55090D16)
+        pb.roundedStone(10, 14, 44, 60, 0xFFE2E8F0.toInt(), 0xFFF8FAFC.toInt(), 0xFF94A3B8.toInt(), INK)
+        // Blue aisle header topper sign
+        pb.rect(30, 10, 4, 5, 0xFF475569.toInt())
+        pb.roundedStone(18, 2, 28, 10, 0xFF1D4ED8.toInt(), 0xFF3B82F6.toInt(), 0xFF1E3A8A.toInt(), INK)
+        pb.rect(22, 5, 20, 3, 0xFFFFFFFF.toInt())
+
+        val palettes = when (variant % 3) {
+            0 -> listOf(
+                listOf(0xFFEF4444.toInt(), 0xFFF59E0B.toInt(), 0xFFEF4444.toInt(), 0xFFFACC15.toInt(), 0xFFF97316.toInt()),
+                listOf(0xFF10B981.toInt(), 0xFF22C55E.toInt(), 0xFFFACC15.toInt(), 0xFFEC4899.toInt(), 0xFFF59E0B.toInt()),
+                listOf(0xFFDC2626.toInt(), 0xFFF8FAFC.toInt(), 0xFFF59E0B.toInt(), 0xFF2563EB.toInt(), 0xFFEF4444.toInt()),
+                listOf(0xFF3B82F6.toInt(), 0xFFFACC15.toInt(), 0xFF10B981.toInt(), 0xFFF97316.toInt(), 0xFFEF4444.toInt())
+            )
+            1 -> listOf(
+                listOf(0xFF78350F.toInt(), 0xFF92400E.toInt(), 0xFF1E293B.toInt(), 0xFF92400E.toInt(), 0xFF78350F.toInt()),
+                listOf(0xFF0284C7.toInt(), 0xFF22C55E.toInt(), 0xFFF59E0B.toInt(), 0xFF0284C7.toInt(), 0xFFDC2626.toInt()),
+                listOf(0xFFEC4899.toInt(), 0xFFF8FAFC.toInt(), 0xFF38BDF8.toInt(), 0xFF10B981.toInt(), 0xFFF59E0B.toInt()),
+                listOf(0xFF64748B.toInt(), 0xFFF59E0B.toInt(), 0xFF94A3B8.toInt(), 0xFF2563EB.toInt(), 0xFF78350F.toInt())
+            )
+            else -> listOf(
+                listOf(0xFFF472B6.toInt(), 0xFF93C5FD.toInt(), 0xFFFDE047.toInt(), 0xFF6EE7B7.toInt(), 0xFFFCA5A5.toInt()),
+                listOf(0xFF2563EB.toInt(), 0xFFF8FAFC.toInt(), 0xFFEF4444.toInt(), 0xFFFACC15.toInt(), 0xFF8B5CF6.toInt()),
+                listOf(0xFF10B981.toInt(), 0xFFFDE047.toInt(), 0xFFEC4899.toInt(), 0xFF38BDF8.toInt(), 0xFFF59E0B.toInt()),
+                listOf(0xFF93C5FD.toInt(), 0xFFFCA5A5.toInt(), 0xFFFDE047.toInt(), 0xFF6EE7B7.toInt(), 0xFF2563EB.toInt())
+            )
+        }
+        for ((rowIdx, sy) in listOf(18, 31, 44, 57).withIndex()) {
+            pb.rect(13, sy, 38, 10, 0xFF1E293B.toInt())
+            val rowCols = palettes[rowIdx]
+            for (i in 0 until 5) {
+                val bx = 15 + i * 7
+                pb.rect(bx, sy + 1, 5, 8, rowCols[i])
+                pb.rect(bx + 1, sy + 2, 3, 2, 0xFFFFFFFF.toInt())
+            }
+            pb.rect(12, sy + 10, 40, 2, 0xFF2563EB.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniFridge96x72(animFrame: Int): Bitmap {
+        val pb = PixelBuffer(96, 72)
+        pb.rect(4, 62, 88, 6, 0x55090D16)
+        pb.roundedStone(4, 6, 88, 58, 0xFFCBD5E1.toInt(), 0xFFF8FAFC.toInt(), 0xFF64748B.toInt(), INK)
+        val glow = if (animFrame % 2 == 0) 0xFFBAE6FD.toInt() else 0xFFE0F2FE.toInt()
+        val bottleCols = listOf(0xFF10B981.toInt(), 0xFF3B82F6.toInt(), 0xFFF59E0B.toInt(), 0xFFEF4444.toInt(), 0xFF0EA5E9.toInt())
+        // 3 illuminated vertical glass cooler bays
+        for (bay in 0 until 3) {
+            val bx = 9 + bay * 27
+            pb.rect(bx, 11, 24, 46, glow)
+            pb.rect(bx, 11, 24, 2, 0xFF38BDF8.toInt())
+            for ((rIdx, sy) in listOf(22, 33, 44, 54).withIndex()) {
+                pb.rect(bx + 1, sy, 22, 2, 0xFF334155.toInt())
+                for (c in 0 until 4) {
+                    val bCol = bottleCols[(bay + rIdx + c) % bottleCols.size]
+                    pb.rect(bx + 2 + c * 5, sy - 7, 4, 7, bCol)
+                    pb.rect(bx + 3 + c * 5, sy - 5, 2, 2, 0xFFFFFFFF.toInt())
+                }
+            }
+            // Door handle bar
+            pb.rect(bx + 20, 26, 2, 16, 0xFF475569.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniCounter128x64(): Bitmap {
+        val pb = PixelBuffer(128, 64)
+        pb.rect(4, 54, 120, 7, 0x55090D16)
+        // Left short L-return desk + crisp white main counter body w/ Lawson blue trim
+        pb.roundedStone(4, 22, 120, 34, 0xFFF8FAFC.toInt(), 0xFFFFFFFF.toInt(), 0xFFCBD5E1.toInt(), INK)
+        pb.rect(5, 22, 118, 5, 0xFFE2E8F0.toInt())
+        pb.rect(5, 34, 118, 4, 0xFF2563EB.toInt())
+        pb.rect(5, 38, 118, 2, 0xFF38BDF8.toInt())
+        // POS Monitor & Keyboard
+        pb.roundedStone(24, 10, 18, 14, 0xFF1E293B.toInt(), 0xFF475569.toInt(), 0xFF0F172A.toInt(), INK)
+        pb.rect(27, 12, 12, 7, 0xFF38BDF8.toInt())
+        // Card reader & Blue coin tray
+        pb.roundedStone(48, 14, 10, 10, 0xFF334155.toInt(), 0xFF64748B.toInt(), 0xFF0F172A.toInt(), INK)
+        pb.rect(64, 23, 14, 5, 0xFF2563EB.toInt())
+        // Glowing warm-yellow Hot Snack Steamer Case (nikuman/karaage)
+        pb.roundedStone(86, 8, 28, 18, 0xFFD97706.toInt(), 0xFFFDE047.toInt(), 0xFF92400E.toInt(), INK)
+        pb.rect(89, 11, 22, 12, 0xFFFEF3C7.toInt())
+        pb.ellipseShaded(95f, 17f, 3f, 2.5f, 0xFFF8FAFC.toInt(), 0xFFFFFFFF.toInt(), 0xFFE2E8F0.toInt(), INK)
+        pb.ellipseShaded(104f, 17f, 3f, 2.5f, 0xFFF59E0B.toInt(), 0xFFFDE047.toInt(), 0xFFB45309.toInt(), INK)
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniBackShelf96x64(): Bitmap {
+        val pb = PixelBuffer(96, 64)
+        pb.rect(6, 54, 84, 6, 0x55090D16)
+        pb.roundedStone(6, 6, 84, 50, 0xFFCBD5E1.toInt(), 0xFFF1F5F9.toInt(), 0xFF64748B.toInt(), INK)
+        for ((r, sy) in listOf(12, 24, 36).withIndex()) {
+            pb.rect(10, sy, 76, 9, 0xFF334155.toInt())
+            for (i in 0 until 8) {
+                val col = when ((i + r) % 4) {
+                    0 -> 0xFFF59E0B.toInt()
+                    1 -> 0xFF10B981.toInt()
+                    2 -> 0xFFEF4444.toInt()
+                    else -> 0xFF3B82F6.toInt()
+                }
+                pb.rect(12 + i * 9, sy + 2, 7, 6, col)
+            }
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniFreezer64(animFrame: Int): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.rect(8, 52, 48, 6, 0x55090D16)
+        // White & cobalt chest ice cream freezer
+        pb.roundedStone(8, 12, 48, 42, 0xFFF1F5F9.toInt(), 0xFFFFFFFF.toInt(), 0xFF94A3B8.toInt(), INK)
+        pb.rect(9, 44, 46, 5, 0xFF2563EB.toInt())
+        val iceGlow = if (animFrame % 2 == 0) 0xFFBAE6FD.toInt() else 0xFFE0F2FE.toInt()
+        pb.rect(12, 16, 40, 22, iceGlow)
+        // Popsicles & ice cream tubs visible through frosted glass top
+        val cols = listOf(0xFFF43F5E.toInt(), 0xFF38BDF8.toInt(), 0xFFFDE047.toInt(), 0xFFA855F7.toInt())
+        for (i in 0 until 4) {
+            pb.rect(15 + i * 9, 19, 6, 7, cols[i])
+            pb.rect(15 + i * 9, 29, 7, 6, cols[(i + 2) % 4])
+        }
+        pb.rect(31, 16, 2, 22, 0xFF64748B.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniMagazineRack64(variant: Int): Bitmap {
+        val pb = PixelBuffer(64, 72)
+        pb.rect(8, 62, 48, 6, 0x55090D16)
+        pb.roundedStone(10, 10, 44, 54, 0xFF1E40AF.toInt(), 0xFF2563EB.toInt(), 0xFF172554.toInt(), INK)
+        val covers = if (variant % 2 == 0) {
+            listOf(0xFFEC4899.toInt(), 0xFF38BDF8.toInt(), 0xFFFACC15.toInt(), 0xFF10B981.toInt())
+        } else {
+            listOf(0xFFF97316.toInt(), 0xFFA855F7.toInt(), 0xFF22C55E.toInt(), 0xFFEF4444.toInt())
+        }
+        for ((row, sy) in listOf(14, 29, 44).withIndex()) {
+            for (c in 0 until 3) {
+                val mx = 14 + c * 13
+                pb.roundedStone(mx, sy, 10, 12, covers[(row + c) % covers.size], 0xFFFFFFFF.toInt(), 0xFF334155.toInt(), INK)
+                pb.rect(mx + 2, sy + 2, 6, 3, 0xFFFFFFFF.toInt())
+            }
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniCoffeeTrash96x64(): Bitmap {
+        val pb = PixelBuffer(96, 64)
+        pb.rect(6, 54, 84, 6, 0x55090D16)
+        // Left: Espresso / Fresh Drip Coffee Station
+        pb.roundedStone(8, 12, 32, 44, 0xFFE2E8F0.toInt(), 0xFFFFFFFF.toInt(), 0xFF64748B.toInt(), INK)
+        pb.rect(12, 16, 24, 16, 0xFF1E293B.toInt())
+        pb.rect(14, 18, 8, 5, 0xFF38BDF8.toInt())
+        pb.rect(25, 18, 8, 5, 0xFFF59E0B.toInt())
+        pb.rect(18, 27, 8, 5, 0xFF92400E.toInt())
+        // Right: Dual Blue & Grey Recycling Bins
+        pb.roundedStone(46, 22, 20, 34, 0xFFCBD5E1.toInt(), 0xFFF8FAFC.toInt(), 0xFF64748B.toInt(), INK)
+        pb.rect(50, 26, 12, 5, 0xFF2563EB.toInt())
+        pb.roundedStone(68, 22, 20, 34, 0xFFCBD5E1.toInt(), 0xFFF8FAFC.toInt(), 0xFF64748B.toInt(), INK)
+        pb.rect(72, 26, 12, 5, 0xFF475569.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniEatIn80x64(): Bitmap {
+        val pb = PixelBuffer(80, 64)
+        pb.ellipse(40f, 52f, 34f, 6f, 0x55090D16)
+        // Left & Right Cobalt Blue Chairs
+        pb.roundedStone(8, 24, 16, 26, 0xFF1D4ED8.toInt(), 0xFF60A5FA.toInt(), 0xFF1E3A8A.toInt(), INK)
+        pb.roundedStone(56, 24, 16, 26, 0xFF1D4ED8.toInt(), 0xFF60A5FA.toInt(), 0xFF1E3A8A.toInt(), INK)
+        // Center Eat-In Table + mini menu stand
+        pb.rect(37, 36, 6, 16, 0xFF475569.toInt())
+        pb.roundedStone(22, 20, 36, 18, 0xFFF3E8D8.toInt(), 0xFFFFFFFF.toInt(), 0xFFC7B8A1.toInt(), INK)
+        pb.roundedStone(37, 15, 7, 9, 0xFFF8FAFC.toInt(), 0xFFFFFFFF.toInt(), 0xFF2563EB.toInt(), INK)
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniSignBoard48x56(): Bitmap {
+        val pb = PixelBuffer(48, 56)
+        pb.ellipse(24f, 50f, 16f, 4f, 0x55090D16)
+        pb.roundedStone(10, 8, 28, 42, 0xFF784E2B.toInt(), 0xFFA66C41.toInt(), 0xFF4D2F1B.toInt(), INK)
+        pb.rect(14, 12, 20, 26, 0xFF1E3A8A.toInt())
+        pb.rect(16, 15, 16, 4, 0xFFFFFFFF.toInt())
+        pb.rect(16, 22, 14, 3, 0xFF93C5FD.toInt())
+        pb.rect(16, 28, 12, 3, 0xFFFACC15.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniSlidingDoor128x72(opened: Boolean): Bitmap {
+        val pb = PixelBuffer(128, 72)
+        // Charcoal entrance frame & top motion sensor header
+        pb.rect(2, 2, 124, 10, 0xFF282E3B.toInt())
+        pb.rect(52, 4, 24, 5, if (opened) 0xFF34D399.toInt() else 0xFF38BDF8.toInt())
+        pb.rect(2, 12, 6, 54, 0xFF282E3B.toInt())
+        pb.rect(120, 12, 6, 54, 0xFF282E3B.toInt())
+        // Cozy cobalt-blue welcome mat centered on threshold
+        pb.roundedStone(36, 52, 56, 15, 0xFF2563EB.toInt(), 0xFF3B82F6.toInt(), 0xFF1E3A8A.toInt(), INK)
+        pb.rect(40, 55, 48, 9, 0xFF334155.toInt())
+        // Left & right sliding glass door leaves
+        val leftX = if (opened) 8 else 28
+        val rightX = if (opened) 86 else 66
+        for (dx in listOf(leftX, rightX)) {
+            pb.roundedStone(dx, 12, 34, 48, 0xFF334155.toInt(), 0xFF475569.toInt(), 0xFF1E293B.toInt(), INK)
+            pb.rect(dx + 3, 15, 28, 42, 0x667DD3FC)
+            pb.rect(dx + 5, 17, 6, 36, 0x99E0F2FE.toInt())
+            pb.rect(dx + 3, 33, 28, 4, 0xFF2563EB.toInt())
+            pb.rect(dx + 3, 37, 28, 2, 0xFFFFFFFF.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniWindowWall128x64(variant: Int): Bitmap {
+        val pb = PixelBuffer(128, 64)
+        pb.rect(0, 0, 128, 6, 0xFF282E3B.toInt())
+        pb.rect(2, 6, 124, 34, 0x77BAE6FD)
+        pb.rect(2, 22, 124, 5, 0xFF2563EB.toInt())
+        pb.rect(2, 27, 124, 2, 0xFFFFFFFF.toInt())
+        pb.rect(0, 6, 4, 38, 0xFF334155.toInt())
+        pb.rect(62, 6, 4, 38, 0xFF334155.toInt())
+        pb.rect(124, 6, 4, 38, 0xFF334155.toInt())
+        pb.rect(0, 40, 128, 24, 0xFFE5DFD5.toInt())
+        pb.rect(0, 40, 128, 3, 0xFF475569.toInt())
+        if (variant % 2 == 0) {
+            pb.roundedStone(18, 12, 32, 24, 0xFFF8FAFC.toInt(), 0xFFFFFFFF.toInt(), 0xFFCBD5E1.toInt(), INK)
+            pb.rect(24, 16, 20, 10, 0xFF38BDF8.toInt())
+        } else {
+            pb.roundedStone(78, 12, 32, 24, 0xFFF8FAFC.toInt(), 0xFFFFFFFF.toInt(), 0xFFCBD5E1.toInt(), INK)
+            pb.ellipse(94f, 24f, 7f, 6f, 0xFFFFFFFF.toInt())
+            pb.rect(91, 26, 6, 4, 0xFF1E293B.toInt())
+        }
+        return pb.toBitmap()
+    }
+
+    private fun renderKonbiniBag64(): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 44f, 11f, 4f, 0x5508060E)
+        pb.roundedStone(21, 27, 22, 18, 0xFFF8FAFC.toInt(), 0xFFFFFFFF.toInt(), 0xFFCBD5E1.toInt(), INK)
+        pb.rect(24, 33, 16, 4, 0xFFF57C2A.toInt())
+        pb.rect(24, 21, 4, 6, 0xFFE2E8F0.toInt())
+        pb.rect(36, 21, 4, 6, 0xFFE2E8F0.toInt())
+        return pb.toBitmap()
+    }
+
+    private fun renderInsigniaRelic64(animFrame: Int): Bitmap {
+        val pb = PixelBuffer(64, 64)
+        pb.ellipse(32f, 46f, 12f, 4f, 0x5508060E)
+        val glowCol = if (animFrame % 2 == 0) 0x66FFE58F else 0x88FFF5BA.toInt()
+        pb.ellipse(32f, 32f, 15f, 15f, glowCol)
+        pb.ellipseShaded(32f, 32f, 10f, 10f, 0xFFE9C46A.toInt(), 0xFFFFF8D6.toInt(), 0xFF9C7228.toInt(), INK)
+        pb.ellipseShaded(32f, 32f, 5f, 5f, 0xFFE63946.toInt(), 0xFFFF9EA6.toInt(), 0xFF7D1622.toInt(), INK)
         return pb.toBitmap()
     }
 

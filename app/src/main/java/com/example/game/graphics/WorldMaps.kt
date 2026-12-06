@@ -42,7 +42,7 @@ data class GameMapData(
         val tx = (wx / tileSize).toInt()
         val ty = (wy / tileSize).toInt()
         return when (tileCharAt(tx, ty)) {
-            '#', 'T', 'R', 'B', 't', 'F', 'H', 'w', 'X', 'Y' -> true
+            '#', 'T', 'R', 'B', 't', 'F', 'H', 'w', 'X', 'Y', 'W', 'G' -> true
             else -> false
         }
     }
@@ -66,6 +66,11 @@ data class GameMapData(
         'H' -> "hedge"
         'X' -> "cobble"
         'Y' -> "grass"
+        'k' -> "konbini_floor"
+        'W' -> "konbini_wall"
+        'G' -> "konbini_window"
+        'S' -> "konbini_sidewalk"
+        'p' -> "asphalt"
         else -> "cobble"
     }
 }
@@ -237,6 +242,32 @@ object WorldMaps {
                 "ttt.......cccccccccc.......ttt",
                 "ttttHHHHHHccccccccccHHHHHHtttt",
                 "tttttttttttttttttttttttttttttt"
+            )
+        ),
+        MapId.KONBINI_STORE to GameMapData(
+            id = MapId.KONBINI_STORE,
+            width = 24,
+            height = 18,
+            isInterior = true,
+            rows = listOf(
+                "WWWWWWWWWWWWWWWWWWWWWWWW",
+                "WWWWWWWWWWWWWWWWWWWWWWWW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WkkkkkkkkkkkkkkkkkkkkkkW",
+                "WGGGGGGGGGkkkkGGGGGGGGGW",
+                "SSSSSSSSSSSSSSSSSSSSSSSS",
+                "pppppppppppppppppppppppp",
+                "pppppppppppppppppppppppp",
+                "pppppppppppppppppppppppp"
             )
         )
     )
@@ -506,7 +537,28 @@ object WorldMaps {
         WorldProp("plant_m1", PropType.POTTED_PLANT, MapId.ROSWALL_COURTYARD, 288f, 288f, "Manor Rose Pot"),
         WorldProp("plant_m2", PropType.POTTED_PLANT, MapId.ROSWALL_COURTYARD, 672f, 288f, "Manor Rose Pot"),
         WorldProp("bench_m1", PropType.WOOD_BENCH, MapId.ROSWALL_COURTYARD, 480f, 360f, "Courtyard Bench"),
-        WorldProp("bench_m2", PropType.WOOD_BENCH, MapId.ROSWALL_COURTYARD, 480f, 594f, "Gate Garden Bench")
+        WorldProp("bench_m2", PropType.WOOD_BENCH, MapId.ROSWALL_COURTYARD, 480f, 594f, "Gate Garden Bench"),
+        // Late-Night Konbini (Japan opening stage — Lawson-inspired convenience store)
+        WorldProp("konbini_back_shelf", PropType.KONBINI_BACK_SHELF, MapId.KONBINI_STORE, 168f, 96f, "Cigarettes & Receipt Shelf"),
+        WorldProp("konbini_counter", PropType.KONBINI_COUNTER, MapId.KONBINI_STORE, 156f, 158f, "Checkout Counter & Steamer"),
+        WorldProp("konbini_fridge_1", PropType.KONBINI_FRIDGE, MapId.KONBINI_STORE, 356f, 98f, "Cold Drinks Cooler"),
+        WorldProp("konbini_fridge_2", PropType.KONBINI_FRIDGE, MapId.KONBINI_STORE, 460f, 98f, "Tea & Milk Cooler"),
+        WorldProp("konbini_coffee_trash", PropType.KONBINI_COFFEE_TRASH, MapId.KONBINI_STORE, 604f, 102f, "Coffee Station & Recycling"),
+        WorldProp("konbini_mag_left", PropType.KONBINI_MAGAZINE_RACK, MapId.KONBINI_STORE, 68f, 260f, "Weekly Manga Rack", variant = 0),
+        WorldProp("konbini_plant_1", PropType.POTTED_PLANT, MapId.KONBINI_STORE, 114f, 294f, "Entrance Plant"),
+        WorldProp("konbini_shelf_1", PropType.KONBINI_SHELF, MapId.KONBINI_STORE, 296f, 272f, "Chips & Cup Ramen Aisle", variant = 0),
+        WorldProp("konbini_shelf_2", PropType.KONBINI_SHELF, MapId.KONBINI_STORE, 412f, 272f, "Drinks & Sauces Aisle", variant = 1),
+        WorldProp("konbini_shelf_3", PropType.KONBINI_SHELF, MapId.KONBINI_STORE, 528f, 272f, "Bento & Sweets Aisle", variant = 2),
+        WorldProp("konbini_freezer", PropType.KONBINI_FREEZER, MapId.KONBINI_STORE, 632f, 256f, "Ice Cream Freezer"),
+        WorldProp("konbini_mag_right", PropType.KONBINI_MAGAZINE_RACK, MapId.KONBINI_STORE, 704f, 252f, "Travel & Hobby Magazines", variant = 1),
+        WorldProp("konbini_eat_in", PropType.KONBINI_EAT_IN, MapId.KONBINI_STORE, 634f, 386f, "Eat-In Corner"),
+        WorldProp("konbini_plant_2", PropType.POTTED_PLANT, MapId.KONBINI_STORE, 704f, 392f, "Window Fern"),
+        WorldProp("konbini_win_poster_l", PropType.KONBINI_WINDOW_WALL, MapId.KONBINI_STORE, 224f, 444f, "Storefront Glass", variant = 0),
+        WorldProp("konbini_sliding_door", PropType.KONBINI_SLIDING_DOOR, MapId.KONBINI_STORE, 384f, 444f, "Automatic Sliding Doors"),
+        WorldProp("konbini_win_poster_r", PropType.KONBINI_WINDOW_WALL, MapId.KONBINI_STORE, 544f, 444f, "Onigiri Promo Window", variant = 1),
+        WorldProp("konbini_sign_board", PropType.KONBINI_SIGN_BOARD, MapId.KONBINI_STORE, 472f, 468f, "Late-Night A-Frame Sign"),
+        WorldProp("konbini_lamp_l", PropType.IRON_STREETLAMP, MapId.KONBINI_STORE, 180f, 480f, "Midnight Streetlamp"),
+        WorldProp("konbini_lamp_r", PropType.IRON_STREETLAMP, MapId.KONBINI_STORE, 588f, 480f, "Midnight Streetlamp")
     )
 
     fun initialNpcs(loop: Int, permanentFlags: Set<String>): List<NpcRuntime> {

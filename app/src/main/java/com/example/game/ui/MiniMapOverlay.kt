@@ -1030,6 +1030,9 @@ private fun buildGtaCityMapBitmap(map: GameMapData, mapProps: List<WorldProp>): 
                 'f' -> fillTile(tx, ty, if (alt) 0xFF66513E.toInt() else 0xFF5D4A38.toInt())
                 's' -> fillTile(tx, ty, if (alt) 0xFF484E5C.toInt() else 0xFF414754.toInt())
                 'T' -> fillTile(tx, ty, 0xFF59402E.toInt())
+                'k' -> fillTile(tx, ty, if (alt) 0xFFDCE4F0.toInt() else 0xFFE9EEF5.toInt())
+                'W' -> fillTile(tx, ty, 0xFF334155.toInt())
+                'p' -> fillTile(tx, ty, if (alt) 0xFF282C38.toInt() else 0xFF323746.toInt())
                 else -> fillTile(tx, ty, 0xFF48505E.toInt())
             }
         }

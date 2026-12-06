@@ -15,7 +15,8 @@ object HdPixelCharacterSprites {
 
     enum class RoleKind {
         SUBARU, EMILIA, REM, RAM, BEATRICE, REINHARD, ELSA,
-        FELT, ROM, KADOMON, PLUM, PUCK, GUARD, MERCHANT, INNKEEPER, THUG
+        FELT, ROM, KADOMON, PLUM, PUCK, GUARD, MERCHANT, INNKEEPER, THUG,
+        KONBINI_CASHIER, KONBINI_STAFF
     }
 
     data class Spec(
@@ -160,6 +161,22 @@ object HdPixelCharacterSprites {
             outfit2 = 0xFFF6EAD7.toInt(), accent = 0xFFE9C46A.toInt(), boots = 0xFF4B3228.toInt(),
             hasApron = true
         )
+        "KONBINI_CASHIER" -> Spec(
+            RoleKind.KONBINI_CASHIER,
+            hair = 0xFF28222E.toInt(), hairHi = 0xFF4B4257.toInt(), hairSh = 0xFF15111A.toInt(),
+            skin = 0xFFF7D5BE.toInt(), skinSh = 0xFFD4A78B.toInt(), eyeCol = 0xFF25324D.toInt(),
+            outfit1 = 0xFF1D4ED8.toInt(), outfit1Hi = 0xFF60A5FA.toInt(), outfit1Sh = 0xFF1E3A8A.toInt(),
+            outfit2 = 0xFFF8FAFC.toInt(), accent = 0xFF38BDF8.toInt(), boots = 0xFF1E293B.toInt(),
+            hasApron = true, hasRibbon = true
+        )
+        "KONBINI_STAFF" -> Spec(
+            RoleKind.KONBINI_STAFF,
+            hair = 0xFF6B4226.toInt(), hairHi = 0xFF99623D.toInt(), hairSh = 0xFF402513.toInt(),
+            skin = 0xFFF4CEB4.toInt(), skinSh = 0xFFCC9F80.toInt(), eyeCol = 0xFF2C221E.toInt(),
+            outfit1 = 0xFF2563EB.toInt(), outfit1Hi = 0xFF93C5FD.toInt(), outfit1Sh = 0xFF1E40AF.toInt(),
+            outfit2 = 0xFFF1F5F9.toInt(), accent = 0xFFF59E0B.toInt(), boots = 0xFF1E293B.toInt(),
+            hasApron = true, hasRibbon = true
+        )
         else -> Spec(
             RoleKind.THUG,
             hair = 0xFF4A3B32.toInt(), hairHi = 0xFF6E594D.toInt(), hairSh = 0xFF2B221D.toInt(),
@@ -221,6 +238,12 @@ object HdPixelCharacterSprites {
             AnimState.WALK -> if (f % 2 == 1) -2 else 0
             AnimState.RUN -> if (f % 2 == 1) -3 else 1
             AnimState.IDLE -> if (f == 2) 1 else 0
+            AnimState.TALK -> if (f % 2 == 1) -1 else 0
+            AnimState.GESTURE -> if (f == 1 || f == 2) -2 else 0
+            AnimState.JUMP -> when (f) { 0 -> 2; 1 -> -6; 2 -> -8; else -> -3 }
+            AnimState.FALL -> 4
+            AnimState.GET_UP -> when (f) { 0 -> 6; 1 -> 4; 2 -> 2; else -> 0 }
+            AnimState.CAST -> if (f == 1 || f == 2) -2 else 0
             AnimState.DODGE -> 4
             AnimState.ATTACK -> when (f) { 0 -> 1; 1 -> -3; 2 -> -2; else -> 0 }
             AnimState.HURT -> -1
@@ -294,6 +317,9 @@ object HdPixelCharacterSprites {
         // 5. Dynamic Arms & Role Weapons
         val armSwing = when (state) {
             AnimState.ATTACK -> when (f) { 0 -> 5; 1 -> -9; 2 -> -7; else -> -2 }
+            AnimState.GESTURE -> when (f) { 0 -> -4; 1 -> -8; 2 -> -6; else -> -2 }
+            AnimState.CAST -> -8
+            AnimState.JUMP -> -6
             AnimState.DODGE -> -4
             else -> stride
         }
@@ -355,6 +381,13 @@ object HdPixelCharacterSprites {
         if (spec.isArmor) {
             pb.ellipseShaded(hx.toFloat(), (hy - 6).toFloat(), 12f, 6f, tint(spec.outfit1Hi), 0xFFFFFFFF.toInt(), tint(spec.outfit1Sh), INK)
             pb.rect(hx - 2, hy - 14, 4, 5, tint(spec.accent))
+        } else if (spec.role == RoleKind.KONBINI_CASHIER || spec.role == RoleKind.KONBINI_STAFF) {
+            // Crisp Lawson-style blue retail cap & visor
+            pb.ellipseShaded(hx.toFloat(), (hy - 8).toFloat(), 11f, 5.5f, tint(spec.outfit1), tint(spec.outfit1Hi), tint(spec.outfit1Sh), INK)
+            pb.rect(hx - 9, hy - 5, 18, 2, tint(spec.outfit2))
+            if (!facingNorth) {
+                pb.rect(hx - 7 + sideShift, hy - 4, 14, 3, tint(spec.outfit1Sh))
+            }
         } else if (spec.hasRibbon) {
             pb.rect(hx - 9, hy - 9, 18, 3, tint(spec.outfit2))
             pb.rect(hx + 5, hy - 11, 5, 4, tint(spec.accent))

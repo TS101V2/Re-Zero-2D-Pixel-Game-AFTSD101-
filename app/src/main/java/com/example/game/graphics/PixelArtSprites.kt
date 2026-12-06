@@ -136,10 +136,19 @@ object PixelArtSprites {
             else -> npcId.name
         }
         val state = if (isMoving) AnimState.WALK else AnimState.IDLE
-        val key = "NPC64_${pKey}_${facing.name}_${state.name}_${frameIndex % 4}"
+        return getRoleFrame(pKey, facing, state, frameIndex)
+    }
+
+    fun getRoleFrame(
+        roleKey: String,
+        facing: Direction8,
+        animState: AnimState,
+        frameIndex: Int
+    ): ImageBitmap {
+        val key = "ROLE64_${roleKey}_${facing.name}_${animState.name}_${frameIndex % 4}"
         return spriteCache.getOrPut(key) {
-            val spec = HdPixelCharacterSprites.specFor(pKey)
-            HdPixelCharacterSprites.renderCharacter64(spec, facing, state, frameIndex % 4).asImageBitmap()
+            val spec = HdPixelCharacterSprites.specFor(roleKey)
+            HdPixelCharacterSprites.renderCharacter64(spec, facing, animState, frameIndex % 4).asImageBitmap()
         }
     }
 
@@ -189,20 +198,21 @@ object PixelArtSprites {
 
     fun getTile(tileId: String, animFrame: Int = 0, variant: Int = 0): ImageBitmap {
         val f = if (tileId == "water" || tileId == "flowers") animFrame % 4 else 0
-        val v = variant % 3
+        val v = variant and 3
         val key = "T64_${tileId}_${f}_$v"
         return tileCache.getOrPut(key) {
             HdPixelTiles.renderTile64(tileId, f, v).asImageBitmap()
         }
     }
 
-    fun getPropSprite(type: PropType, opened: Boolean = false, animFrame: Int = 0): ImageBitmap {
+    fun getPropSprite(type: PropType, opened: Boolean = false, animFrame: Int = 0, variant: Int = 0): ImageBitmap {
         val animated = type == PropType.FOUNTAIN_PLAZA || type == PropType.CAMPFIRE ||
-            type == PropType.TORCH || type == PropType.LANTERN || type == PropType.SAVE_CRYSTAL
+            type == PropType.TORCH || type == PropType.LANTERN || type == PropType.SAVE_CRYSTAL ||
+            type == PropType.KONBINI_FRIDGE || type == PropType.KONBINI_FREEZER || type == PropType.INSIGNIA_RELIC
         val f = if (animated) animFrame % 4 else 0
-        val key = "PROP64_${type.name}_${opened}_$f"
+        val key = "PROP64_${type.name}_${opened}_${variant}_$f"
         return propCache.getOrPut(key) {
-            HdPixelTiles.renderPropBitmap(type, opened, f).asImageBitmap()
+            HdPixelTiles.renderPropBitmap(type, opened, f, variant).asImageBitmap()
         }
     }
 

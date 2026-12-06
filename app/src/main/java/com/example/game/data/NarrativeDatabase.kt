@@ -1,8 +1,6 @@
 package com.example.game.data
 
-import com.example.game.model.CutsceneSequence
-import com.example.game.model.CutsceneSlide
-import com.example.game.model.CutsceneVisualKind
+import com.example.game.model.CinematicSequence
 import com.example.game.model.DialogueChoice
 import com.example.game.model.DialogueLine
 import com.example.game.model.DialogueNode
@@ -186,6 +184,7 @@ object NarrativeDatabase {
                 MapId.FOREST_PATH -> "FOREST TRAIL"
                 MapId.ROSWALL_COURTYARD -> "MANOR GATE"
                 MapId.CAPITAL_INN -> "SILVER INN"
+                MapId.KONBINI_STORE -> "KONBINI"
             }
             return StoryGuidance(
                 step = step,
@@ -2182,9 +2181,9 @@ object NarrativeDatabase {
         onFinishUnlockCharacter = PlayableCharacterId.EMILIA
     )
 
-    fun buildIntroTruckCutscene(): CutsceneSequence =
+    fun buildIntroTruckCutscene(): CinematicSequence =
         com.example.game.engine.CutsceneManager.buildIntroTruckCutscene()
 
-    fun buildNameRevealCutscene(): CutsceneSequence =
+    fun buildNameRevealCutscene(): CinematicSequence =
         com.example.game.engine.CutsceneManager.buildNameRevealCutscene()
 }

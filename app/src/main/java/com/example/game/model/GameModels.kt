@@ -337,57 +337,6 @@ data class PersistentMemory(
     val elsaKukriDropped: Boolean = false
 )
 
-enum class CutsceneVisualKind {
-    KONBINI_SHOP,
-    KONBINI_FORESHADOW,
-    KONBINI_WARP,
-    TRUCK_PANIC,
-    TRUCK_IMPACT,
-    COMIC_AFTER_HIT,
-    PLAZA_ARRIVAL,
-    THUGS_SURROUND,
-    SUBARU_BEATEN,
-    EMILIA_RESCUE,
-    LOOT_HOUSE_APPROACH,
-    ALLEY_RESCUE,
-    MANOR_ARRIVAL,
-    NAME_REVEAL
-}
-
-@Immutable
-data class ComicPanelItem(
-    val visualKind: CutsceneVisualKind,
-    val sfxBurst: String = "",
-    val borderHex: Long = 0xFFFFFFFF,
-    val portraitNpc: NpcId? = null,
-    val isSubaru: Boolean = false
-)
-
-@Immutable
-data class CutsceneSlide(
-    val title: String,
-    val speaker: String,
-    val caption: String,
-    val visualKind: CutsceneVisualKind,
-    val isComicPage: Boolean = false,
-    val showFlashOnEnter: Boolean = false,
-    val portraitNpc: NpcId? = null,
-    val isSubaru: Boolean = false,
-    val sfxBurst: String = "",
-    val comicPanels: List<ComicPanelItem> = emptyList()
-)
-
-@Immutable
-data class CutsceneSequence(
-    val id: String,
-    val slides: List<CutsceneSlide>,
-    val slideIndex: Int = 0,
-    val onFinishToast: String? = null,
-    val onFinishMemoryFlag: String? = null,
-    val onFinishWorldFlag: String? = null,
-    val onFinishChainAction: String? = null
-)
-
 @Immutable
 data class WorldSnapshot(
     val currentMapId: MapId = MapId.ROYAL_PLAZA,
@@ -471,7 +420,7 @@ data class HudUiState(
     val deathCause: String = "",
     val lastRbdLabel: String = "",
     val dialogue: ActiveDialogueState? = null,
-    val activeCutscene: CutsceneSequence? = null,
+    val activeCinematic: CinematicUiState? = null,
     val openMenuTab: String? = null, // INVENTORY, EQUIP, SKILLS, QUESTS, BESTIARY, RELATIONS, MAP, SHOP, SAVES, PAUSE
     val activeShopId: String? = null,
     val shopStock: List<ShopStockEntry> = emptyList(),

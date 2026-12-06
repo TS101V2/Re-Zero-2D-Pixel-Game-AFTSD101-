@@ -149,7 +149,73 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
     private val haggleDeltaByShop = mutableMapOf<String, Float>()
     private val haggleNoteByShop = mutableMapOf<String, String>()
 
-    val cutsceneManager = CutsceneManager()
+    val cinematicDirector = CinematicDirector()
+    private val cinematicHost = object : CinematicDirector.Host {
+        override val player: PlayerRuntime get() = this@GameEngine.player
+        override val npcs: List<NpcRuntime> get() = this@GameEngine.npcs
+        override val enemies: List<EnemyRuntime> get() = this@GameEngine.enemies
+        override var currentMapId: MapId
+            get() = this@GameEngine.currentMapId
+            set(value) { this@GameEngine.currentMapId = value }
+
+        override fun warpImmediate(mapId: MapId, x: Float, y: Float, facing: Direction8) {
+            this@GameEngine.currentMapId = mapId
+            this@GameEngine.player.x = x
+            this@GameEngine.player.y = y
+            this@GameEngine.player.facing = facing
+            this@GameEngine.player.vx = 0f
+            this@GameEngine.player.vy = 0f
+            this@GameEngine.effects.clear()
+            this@GameEngine.seedWeatherParticles()
+            this@GameEngine.syncMusicTheme()
+        }
+
+        override fun spawnVfx(
+            kind: String,
+            x: Float,
+            y: Float,
+            colorHex: Long,
+            label: String,
+            radius: Float,
+            lifeSec: Float
+        ) {
+            spawnEffect(
+                kind = kind,
+                x = x,
+                y = y,
+                colorHex = colorHex,
+                label = label,
+                radius = radius,
+                life = lifeSec
+            )
+        }
+
+        override fun playSfx(tag: String) {
+            audio.playSfx(tag)
+        }
+
+        override fun playMusic(track: String) {
+            switchMusicTheme(track)
+        }
+
+        override fun setEnvironmentWeather(weather: WeatherType) {
+            this@GameEngine.weather = weather
+            seedWeatherParticles()
+        }
+
+        override fun triggerScreenShake(intensity: Float, durationSec: Float) {
+            screenShakeTimer = maxOf(screenShakeTimer, durationSec)
+            screenShakeMag = maxOf(screenShakeMag, intensity)
+        }
+
+        override fun switchPlayerCharacter(charId: PlayableCharacterId) {
+            applyCharacterStats(charId, restoreFull = false)
+        }
+
+        override fun onSequenceCompleted(sequence: com.example.game.model.CinematicSequence) {
+            completeCutscene(sequence)
+        }
+    }
     val combatController: CombatController = CombatController(
         onPlaySfx = { audio.playSfx(it) },
         onShowToast = { showToast(it) },
@@ -345,39 +411,49 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         player.equipped.clear()
         player.equipped[EquipSlot.WEAPON] = "fists_placeholder"
         initWorldForLoop(loop = 1, isReset = false)
-        val intro = cutsceneManager.start(CutsceneManager.buildIntroKonbiniCutscene())
+        val intro = startCinematic(CutsceneManager.buildIntroKonbiniCutscene())
         _hudState.value = _hudState.value.copy(
             screen = ScreenRoute.PLAYING,
-            activeCutscene = intro
+            activeCinematic = intro
         )
         syncMusicTheme()
     }
 
+    private fun startCinematic(seq: com.example.game.model.CinematicSequence): com.example.game.model.CinematicUiState? {
+        joyX = 0f; joyY = 0f; keyMoveX = 0f; keyMoveY = 0f
+        effects.clear()
+        screenShakeTimer = 0f
+        screenShakeMag = 0f
+        cinematicDirector.start(seq, cinematicHost)
+        return cinematicDirector.buildUiState()
+    }
+
     fun advanceCutscene() {
-        audio.playSfx("ui_confirm")
-        val next = cutsceneManager.advance { completed ->
-            completeCutscene(completed)
+        if (cinematicDirector.advance()) {
+            audio.playSfx("ui_confirm")
+            _hudState.value = _hudState.value.copy(activeCinematic = cinematicDirector.buildUiState())
         }
-        if (next != null) {
-            _hudState.value = _hudState.value.copy(activeCutscene = next)
-        }
+    }
+
+    fun toggleCinematicSpeed() {
+        cinematicDirector.toggleSpeed()
+        audio.playSfx("ui_move")
+        _hudState.value = _hudState.value.copy(activeCinematic = cinematicDirector.buildUiState())
     }
 
     fun skipCutscene() {
         audio.playSfx("ui_move")
-        cutsceneManager.skip { completed ->
-            completeCutscene(completed)
-        }
+        cinematicDirector.skip()
     }
 
-    private fun completeCutscene(seq: com.example.game.model.CutsceneSequence) {
+    private fun completeCutscene(seq: com.example.game.model.CinematicSequence) {
         seq.onFinishWorldFlag?.let { flag ->
             worldFlags.add(flag)
         }
         seq.onFinishMemoryFlag?.let { flag ->
             memory = memory.copy(permanentFlags = memory.permanentFlags + flag)
         }
-        _hudState.value = _hudState.value.copy(activeCutscene = null)
+        _hudState.value = _hudState.value.copy(activeCinematic = null)
         if (seq.onFinishMemoryFlag == "emilia_name_known") {
             quests = NarrativeDatabase.initialQuests(memory.loopCount, memory).toMutableList()
             relationships = NarrativeDatabase.initialRelationships(memory).toMutableMap()
@@ -391,8 +467,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             "PLAY_EMILIA_RESCUE" -> {
                 worldFlags.add("story_step_5")
                 memory = memory.copy(permanentFlags = memory.permanentFlags + "alley_rescue_cutscene_seen")
-                val rescue = cutsceneManager.start(CutsceneManager.buildAlleyRescueCutscene(isEmiliaNameKnown()))
-                _hudState.value = _hudState.value.copy(activeCutscene = rescue)
+                val rescue = startCinematic(CutsceneManager.buildAlleyRescueCutscene(isEmiliaNameKnown()))
+                _hudState.value = _hudState.value.copy(activeCinematic = rescue)
             }
             "SPAWN_EMILIA_ALLEY" -> {
                 worldFlags.add("story_step_6")
@@ -490,10 +566,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
         checkAndGrantZeroDeathCrown()
-        val seq = cutsceneManager.start(CutsceneManager.buildReinhardSavesTheDayCutscene(isEmiliaNameKnown()))
+        val seq = startCinematic(CutsceneManager.buildReinhardSavesTheDayCutscene(isEmiliaNameKnown()))
         _hudState.value = _hudState.value.copy(
             dialogue = null,
-            activeCutscene = seq
+            activeCinematic = seq
         )
         syncMusicTheme()
         syncHud()
@@ -527,8 +603,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         screenShakeMag = 8f
         audio.playSfx("hurt")
         vibrateMs(GameBalance.HAPTIC_PARRY_MS)
-        val seq = cutsceneManager.start(CutsceneManager.buildSubaruBeatenCutscene())
-        _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        val seq = startCinematic(CutsceneManager.buildSubaruBeatenCutscene())
+        _hudState.value = _hudState.value.copy(activeCinematic = seq)
         syncHud()
     }
 
@@ -610,8 +686,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         }
 
         showToast("★ SECRET REWARD! Solo'd the Alley Trio! +Knuckles, +Emblem, +${GameBalance.SECRET_ALLEY_SOLO_COINS}c, +${GameBalance.SECRET_ALLEY_SOLO_SP} SP!")
-        val miracleSeq = cutsceneManager.start(CutsceneManager.buildAlleySoloMiracleCutscene(isEmiliaNameKnown()))
-        _hudState.value = _hudState.value.copy(activeCutscene = miracleSeq)
+        val miracleSeq = startCinematic(CutsceneManager.buildAlleySoloMiracleCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(activeCinematic = miracleSeq)
         syncHud()
     }
 
@@ -741,8 +817,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         syncFateDefierQuests()
         celebrateMiracleVictory()
         showToast("★ NIGHT ONE MIRACLE! +Fatebreaker Cloak, +Crimson Kukri Fang, +${GameBalance.SECRET_LOOP1_ELSA_COINS}c, +${GameBalance.SECRET_LOOP1_ELSA_SP} SP!")
-        val seq = cutsceneManager.start(CutsceneManager.buildLoop1CellarMiracleCutscene(isEmiliaNameKnown()))
-        _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        val seq = startCinematic(CutsceneManager.buildLoop1CellarMiracleCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(activeCinematic = seq)
         syncMusicTheme()
     }
 
@@ -773,8 +849,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         syncFateDefierQuests()
         celebrateMiracleVictory()
         showToast("★ CELLAR GUARDIAN! +Rom's War Club, +Felt's Gale Scarf, +${GameBalance.SECRET_LOOP2_ELSA_COINS}c, +${GameBalance.SECRET_LOOP2_ELSA_SP} SP!")
-        val seq = cutsceneManager.start(CutsceneManager.buildLoop2AmbushSurvivalCutscene(isEmiliaNameKnown()))
-        _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        val seq = startCinematic(CutsceneManager.buildLoop2AmbushSurvivalCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(activeCinematic = seq)
         syncMusicTheme()
     }
 
@@ -797,8 +873,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         syncFateDefierQuests()
         celebrateMiracleVictory()
         showToast("★ BEYOND THE SWORD SAINT! +Signet of the Defied Loop, +${GameBalance.SECRET_SOLO_ELSA_COINS}c, +${GameBalance.SECRET_SOLO_ELSA_SP} SP!")
-        val seq = cutsceneManager.start(CutsceneManager.buildElsaSoloNoReinhardCutscene(isEmiliaNameKnown()))
-        _hudState.value = _hudState.value.copy(activeCutscene = seq)
+        val seq = startCinematic(CutsceneManager.buildElsaSoloNoReinhardCutscene(isEmiliaNameKnown()))
+        _hudState.value = _hudState.value.copy(activeCinematic = seq)
         syncMusicTheme()
     }
 
@@ -859,11 +935,12 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
     fun returnToMainMenu() {
         autoSaveQuick()
+        cinematicDirector.cancelWithoutCallbacks()
         _hudState.value = _hudState.value.copy(
             screen = ScreenRoute.MAIN_MENU,
             openMenuTab = null,
             dialogue = null,
-            activeCutscene = null
+            activeCinematic = null
         )
         switchMusicTheme("menu")
     }
@@ -967,8 +1044,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                 val ui = _hudState.value
                 if (ui.screen == ScreenRoute.PLAYING) {
                     runCatching {
-                        if (ui.activeCutscene != null) {
-                            // Pause simulation during fullscreen cutscene
+                        if (ui.activeCinematic != null || cinematicDirector.isActive) {
+                            tickCinematic(dt)
                         } else if (ui.dialogue != null) {
                             tickDialogueReveal(dt)
                         } else if (ui.openMenuTab == null) {
@@ -989,10 +1066,65 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                         if (magicFlashTimer > 0f) {
                             magicFlashTimer = (magicFlashTimer - dt).coerceAtLeast(0f)
                         }
+                    }.onFailure { err ->
+                        System.err.println("GameEngine loop error: ${err.message}")
                     }
                 }
                 _frameTick.value = _frameTick.value + 1L
                 delay(16L)
+            }
+        }
+    }
+
+    private fun tickCinematic(dt: Float) {
+        worldAnimTime += dt
+        if (screenShakeTimer > 0f) screenShakeTimer = (screenShakeTimer - dt).coerceAtLeast(0f)
+        for (ef in effects) {
+            ef.x += ef.vx * dt
+            ef.y += ef.vy * dt
+            ef.life -= dt
+        }
+        if (effects.any { it.life <= 0f }) {
+            effects.removeAll { it.life <= 0f }
+        }
+        updateKonbiniAutomaticDoors()
+        tickWeather(dt, WorldMaps.getMap(currentMapId))
+        for (npc in npcs) {
+            if (npc.mapId == currentMapId) npc.animTime += dt
+        }
+        player.animTime += dt
+        cinematicDirector.tick(dt)
+        val effectiveHour = cinematicDirector.hourOverride ?: gameHour
+        _hudState.value = _hudState.value.copy(
+            activeCinematic = cinematicDirector.buildUiState(),
+            mapId = currentMapId,
+            mapDisplayName = currentMapId.displayName,
+            gameHour = effectiveHour,
+            timePhase = TimePhase.fromHour(effectiveHour),
+            weather = weather,
+            playerWorldX = player.x,
+            playerWorldY = player.y
+        )
+    }
+
+    private fun updateKonbiniAutomaticDoors() {
+        if (currentMapId != MapId.KONBINI_STORE) return
+        val actors = buildList {
+            add(player.x to player.y)
+            for (t in cinematicDirector.tempActors) {
+                add(t.x to t.y)
+            }
+            for (n in npcs) {
+                if (n.mapId == MapId.KONBINI_STORE) add(n.x to n.y)
+            }
+        }
+        for (prop in props) {
+            if (prop.mapId == MapId.KONBINI_STORE && prop.type == PropType.KONBINI_SLIDING_DOOR) {
+                val shouldOpen = actors.any { (ax, ay) -> hypot(ax - prop.x, ay - prop.y) <= 84f }
+                if (shouldOpen != prop.opened) {
+                    prop.opened = shouldOpen
+                    if (shouldOpen) audio.playSfx("ui_move")
+                }
             }
         }
     }
@@ -1164,8 +1296,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                     e.facing = Direction8.fromVector(player.x - e.x, player.y - e.y, e.facing)
                     e.isMoving = false
                 }
-                val seq = cutsceneManager.start(CutsceneManager.buildThugsSurroundCutscene())
-                _hudState.value = _hudState.value.copy(activeCutscene = seq)
+                val seq = startCinematic(CutsceneManager.buildThugsSurroundCutscene())
+                _hudState.value = _hudState.value.copy(activeCinematic = seq)
                 syncHud()
                 return
             }
@@ -1338,6 +1470,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             syncMusicTheme()
         }
 
+        updateKonbiniAutomaticDoors()
         tickWeather(dt, map)
         syncHud()
     }
@@ -1426,7 +1559,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
     fun handleCombatInput(input: PlayerCombatInput) {
         val ui = _hudState.value
-        if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) {
+        if (ui.screen != ScreenRoute.PLAYING || ui.activeCinematic != null || ui.dialogue != null || ui.openMenuTab != null) {
             if (input == PlayerCombatInput.GUARD_HOLD_RELEASE) {
                 combatController.setBlocking(player, false)
             }
@@ -1486,7 +1619,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
     fun triggerPlayerSpecial() {
         val ui = _hudState.value
-        if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) return
+        if (ui.screen != ScreenRoute.PLAYING || ui.activeCinematic != null || ui.dialogue != null || ui.openMenuTab != null) return
 
         val unlocked = SkillTreeCatalog.isMagicButtonUnlocked(player.activeCharacter, memory.unlockedSkills)
         if (!unlocked) {
@@ -1509,7 +1642,7 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
 
     fun triggerDodge() {
         val ui = _hudState.value
-        if (ui.screen != ScreenRoute.PLAYING || ui.activeCutscene != null || ui.dialogue != null || ui.openMenuTab != null) return
+        if (ui.screen != ScreenRoute.PLAYING || ui.activeCinematic != null || ui.dialogue != null || ui.openMenuTab != null) return
         if ("DODGE" in memory.unlockedMechanics) {
             combatController.triggerDodge(player)
             syncHud()
@@ -1540,11 +1673,13 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         )
         audio.playSfx("rbd_sting")
         vibrateMs(GameBalance.HAPTIC_PARRY_MS)
+        cinematicDirector.cancelWithoutCallbacks()
         _hudState.value = _hudState.value.copy(
             screen = ScreenRoute.RETURN_BY_DEATH,
             deathCause = cause,
             lastRbdLabel = label,
             dialogue = null,
+            activeCinematic = null,
             openMenuTab = null,
             loopCount = nextLoop,
             totalDeaths = memory.totalDeaths,
@@ -1559,15 +1694,15 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         initWorldForLoop(loop = memory.loopCount, isReset = true)
         val wakeCutscene = if ("epilogue_completed" !in memory.permanentFlags) {
             when (memory.loopCount) {
-                2 -> cutsceneManager.start(CutsceneManager.buildLoop2AwakeningCutscene())
-                3 -> cutsceneManager.start(CutsceneManager.buildLoop3AwakeningCutscene())
-                4 -> cutsceneManager.start(CutsceneManager.buildLoop4AwakeningCutscene())
+                2 -> startCinematic(CutsceneManager.buildLoop2AwakeningCutscene())
+                3 -> startCinematic(CutsceneManager.buildLoop3AwakeningCutscene())
+                4 -> startCinematic(CutsceneManager.buildLoop4AwakeningCutscene())
                 else -> null
             }
         } else null
         _hudState.value = _hudState.value.copy(
             screen = ScreenRoute.PLAYING,
-            activeCutscene = wakeCutscene
+            activeCinematic = wakeCutscene
         )
         syncMusicTheme()
         val spNote = if (gainedSp > 0) " (+$gainedSp SP retained from death!)" else ""
@@ -1697,10 +1832,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                                 return
                             }
                             if ("loot_house_cutscene_seen" !in worldFlags) {
-                                val seq = cutsceneManager.start(
+                                val seq = startCinematic(
                                     CutsceneManager.buildLootHouseApproachCutscene(isEmiliaNameKnown())
                                 )
-                                _hudState.value = _hudState.value.copy(activeCutscene = seq)
+                                _hudState.value = _hudState.value.copy(activeCinematic = seq)
                                 syncHud()
                                 return
                             }
@@ -1816,8 +1951,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             "epilogue_completed" !in memory.permanentFlags
         ) {
             if ("loop1_cellar_tragedy_seen" !in worldFlags) {
-                val seq = cutsceneManager.start(CutsceneManager.buildLoop1CellarTragedyCutscene(isEmiliaNameKnown()))
-                _hudState.value = _hudState.value.copy(activeCutscene = seq)
+                val seq = startCinematic(CutsceneManager.buildLoop1CellarTragedyCutscene(isEmiliaNameKnown()))
+                _hudState.value = _hudState.value.copy(activeCinematic = seq)
             } else {
                 openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ROM, 1, worldFlags, memory, false))
             }
@@ -1827,30 +1962,30 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             "loop3_chips_seen" !in worldFlags &&
             "epilogue_completed" !in memory.permanentFlags
         ) {
-            val seq = cutsceneManager.start(CutsceneManager.buildLoop3ChipsRealizationCutscene())
-            _hudState.value = _hudState.value.copy(activeCutscene = seq)
+            val seq = startCinematic(CutsceneManager.buildLoop3ChipsRealizationCutscene())
+            _hudState.value = _hudState.value.copy(activeCinematic = seq)
         } else if (target == MapId.SLUMS_DISTRICT &&
             memory.loopCount >= 4 &&
             "loop4_elsa_nearmiss_seen" !in worldFlags &&
             "epilogue_completed" !in memory.permanentFlags
         ) {
-            val seq = cutsceneManager.start(CutsceneManager.buildLoop4ElsaSlumsNearMissCutscene())
-            _hudState.value = _hudState.value.copy(activeCutscene = seq)
+            val seq = startCinematic(CutsceneManager.buildLoop4ElsaSlumsNearMissCutscene())
+            _hudState.value = _hudState.value.copy(activeCinematic = seq)
         } else if (target == MapId.LOOT_CELLAR &&
             memory.loopCount >= 3 &&
             "elsa_boss_started" !in worldFlags &&
             "epilogue_completed" !in memory.permanentFlags
         ) {
             if (memory.loopCount >= 4 && "reinhard_recruited" in worldFlags && "ch5_puck_block_seen" !in worldFlags) {
-                val seq = cutsceneManager.start(CutsceneManager.buildChapter5PuckBlockCutscene(isEmiliaNameKnown()))
-                _hudState.value = _hudState.value.copy(activeCutscene = seq)
+                val seq = startCinematic(CutsceneManager.buildChapter5PuckBlockCutscene(isEmiliaNameKnown()))
+                _hudState.value = _hudState.value.copy(activeCinematic = seq)
             } else {
                 openDialogue(NarrativeDatabase.buildDialogueForNpc(NpcId.ELSA, memory.loopCount, worldFlags, memory, false))
             }
         } else if (target == MapId.ROSWALL_COURTYARD && "manor_cutscene_seen" !in memory.permanentFlags) {
             memory = memory.copy(permanentFlags = memory.permanentFlags + "manor_cutscene_seen")
-            val seq = cutsceneManager.start(CutsceneManager.buildManorArrivalCutscene())
-            _hudState.value = _hudState.value.copy(activeCutscene = seq)
+            val seq = startCinematic(CutsceneManager.buildManorArrivalCutscene())
+            _hudState.value = _hudState.value.copy(activeCinematic = seq)
         }
         syncHud()
     }
@@ -1941,8 +2076,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         if (choice.setWorldFlag == "trigger_loop2_bidding_cutscene") {
             worldFlags.addAll(listOf("loop2_negotiated", "elsa_arrived_loop2"))
             memory = memory.copy(permanentFlags = memory.permanentFlags + "know_elsa_bowel_hunter")
-            val seq = cutsceneManager.start(CutsceneManager.buildLoop2BiddingWarCutscene())
-            _hudState.value = _hudState.value.copy(dialogue = null, activeCutscene = seq)
+            val seq = startCinematic(CutsceneManager.buildLoop2BiddingWarCutscene())
+            _hudState.value = _hudState.value.copy(dialogue = null, activeCinematic = seq)
             syncHud()
             return
         }
@@ -2006,8 +2141,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             unlockMechanics(setOf("MENU", "COMBAT", "DODGE", "MAGIC", "PARTY"), "Party Switch & Combat Skills unlocked!")
             if ("story_step_6" !in worldFlags && "alley_rescue_cutscene_seen" !in memory.permanentFlags) {
                 memory = memory.copy(permanentFlags = memory.permanentFlags + "alley_rescue_cutscene_seen")
-                val rescueSeq = cutsceneManager.start(CutsceneManager.buildAlleyRescueCutscene(isEmiliaNameKnown()))
-                _hudState.value = _hudState.value.copy(activeCutscene = rescueSeq)
+                val rescueSeq = startCinematic(CutsceneManager.buildAlleyRescueCutscene(isEmiliaNameKnown()))
+                _hudState.value = _hudState.value.copy(activeCinematic = rescueSeq)
             }
         }
 
@@ -2021,8 +2156,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             "loop3_taboo_cutscene_seen" !in worldFlags
         ) {
             worldFlags.add("emilia_offended_loop3")
-            val tabooSeq = cutsceneManager.start(CutsceneManager.buildLoop3SatellaTabooCutscene(isEmiliaNameKnown()))
-            _hudState.value = _hudState.value.copy(activeCutscene = tabooSeq)
+            val tabooSeq = startCinematic(CutsceneManager.buildLoop3SatellaTabooCutscene(isEmiliaNameKnown()))
+            _hudState.value = _hudState.value.copy(activeCinematic = tabooSeq)
         }
         if (node.id == "thugs_shout_reply" &&
             memory.loopCount >= 4 &&
@@ -2034,8 +2169,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                     e.defeated = true
                 }
             }
-            val alleyReinSeq = cutsceneManager.start(CutsceneManager.buildLoop4ReinhardAlleyCutscene())
-            _hudState.value = _hudState.value.copy(activeCutscene = alleyReinSeq)
+            val alleyReinSeq = startCinematic(CutsceneManager.buildLoop4ReinhardAlleyCutscene())
+            _hudState.value = _hudState.value.copy(activeCinematic = alleyReinSeq)
         }
 
         if (node.onFinishTriggerDeath != null) {
@@ -2074,8 +2209,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
                     )
                 } else fresh
             }.toMutableMap()
-            val moonSeq = cutsceneManager.start(CutsceneManager.buildMoonIsWatchingEpilogueCutscene())
-            _hudState.value = _hudState.value.copy(activeCutscene = moonSeq)
+            val moonSeq = startCinematic(CutsceneManager.buildMoonIsWatchingEpilogueCutscene())
+            _hudState.value = _hudState.value.copy(activeCinematic = moonSeq)
             autoSaveQuick()
         }
         syncHud()
@@ -2563,11 +2698,12 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
         player.hp = p.hp.coerceIn(1, player.maxHp)
         player.mp = p.mp.coerceIn(0, player.maxMp)
         seedWeatherParticles()
+        cinematicDirector.cancelWithoutCallbacks()
         _hudState.value = _hudState.value.copy(
             screen = ScreenRoute.PLAYING,
             openMenuTab = null,
             dialogue = null,
-            activeCutscene = null
+            activeCinematic = null
         )
         syncMusicTheme()
         syncHud()
@@ -2843,7 +2979,10 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        val effectiveHour = cinematicDirector.hourOverride ?: gameHour
+        val effectivePhase = TimePhase.fromHour(effectiveHour)
         _hudState.value = _hudState.value.copy(
+            activeCinematic = cinematicDirector.buildUiState(),
             mapId = currentMapId,
             mapDisplayName = currentMapId.displayName,
             activeCharacter = player.activeCharacter,
@@ -2876,8 +3015,8 @@ class GameEngine(application: Application) : AndroidViewModel(application) {
             loopCount = memory.loopCount,
             totalDeaths = memory.totalDeaths,
             currentArc = currentArc(),
-            gameHour = gameHour,
-            timePhase = phase,
+            gameHour = effectiveHour,
+            timePhase = effectivePhase,
             weather = weather,
             interactionPrompt = computeInteractionPrompt(),
             encounterHint = computeEncounterHint(),

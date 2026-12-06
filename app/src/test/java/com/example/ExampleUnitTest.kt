@@ -3,6 +3,7 @@ package com.example
 import com.example.game.data.BestiaryRepository
 import com.example.game.data.NarrativeDatabase
 import com.example.game.data.SkillTreeCatalog
+import com.example.game.engine.CinematicDirector
 import com.example.game.engine.CombatController
 import com.example.game.engine.ComboTable
 import com.example.game.engine.CutsceneManager
@@ -10,9 +11,14 @@ import com.example.game.engine.GameBalance
 import com.example.game.graphics.HdPixelCharacterSprites
 import com.example.game.graphics.SpriteImageLoader
 import com.example.game.graphics.WorldMaps
+import com.example.game.model.AnimState
+import com.example.game.model.CameraTarget
+import com.example.game.model.CinematicActorRef
+import com.example.game.model.CinematicMode
+import com.example.game.model.CinematicSequence
+import com.example.game.model.CinematicStep
 import com.example.game.model.CombatActionState
 import com.example.game.model.CombatEffect
-import com.example.game.model.CutsceneVisualKind
 import com.example.game.model.Direction8
 import com.example.game.model.EnemyArchetype
 import com.example.game.model.EnemyRuntime
@@ -20,6 +26,7 @@ import com.example.game.model.EquipSlot
 import com.example.game.model.EquipmentCatalog
 import com.example.game.model.MapId
 import com.example.game.model.NpcId
+import com.example.game.model.NpcRuntime
 import com.example.game.model.PersistentMemory
 import com.example.game.model.PlayableCharacterId
 import com.example.game.model.PlayerCombatInput
@@ -28,6 +35,7 @@ import com.example.game.model.PropAngle
 import com.example.game.model.PropType
 import com.example.game.model.TimePhase
 import com.example.game.model.WeaponStyle
+import com.example.game.model.WeatherType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -173,16 +181,20 @@ class ExampleUnitTest {
   fun canonKonbiniIntroAndRevealCutscenes_arePopulated() {
     val intro = NarrativeDatabase.buildIntroTruckCutscene()
     assertEquals("intro_konbini_isekai", intro.id)
-    assertEquals(4, intro.slides.size)
-    assertEquals(CutsceneVisualKind.KONBINI_SHOP, intro.slides[0].visualKind)
-    assertEquals(CutsceneVisualKind.KONBINI_FORESHADOW, intro.slides[1].visualKind)
-    assertTrue(intro.slides[1].isComicPage)
-    assertTrue(intro.slides[1].showFlashOnEnter)
-    assertEquals(CutsceneVisualKind.KONBINI_WARP, intro.slides[2].visualKind)
-    assertEquals(CutsceneVisualKind.PLAZA_ARRIVAL, intro.slides[3].visualKind)
+    val dialogueSteps = intro.steps.filterIsInstance<CinematicStep.Dialogue>()
+    assertTrue("Intro should contain >= 4 dialogue beats", dialogueSteps.size >= 4)
+    assertTrue(
+      "Intro should warp into KONBINI_STORE and then transition to ROYAL_PLAZA",
+      intro.steps.any { it is CinematicStep.WarpMap && it.mapId == MapId.KONBINI_STORE } &&
+        intro.steps.any { it is CinematicStep.WarpMap && it.mapId == MapId.ROYAL_PLAZA }
+    )
+    assertTrue(
+      "Intro skipFinalSteps must leave Subaru cleanly in ROYAL_PLAZA",
+      intro.skipFinalSteps.any { it is CinematicStep.WarpMap && it.mapId == MapId.ROYAL_PLAZA }
+    )
 
     val reveal = NarrativeDatabase.buildNameRevealCutscene()
-    assertEquals(1, reveal.slides.size)
+    assertTrue(reveal.steps.any { it is CinematicStep.Dialogue })
     assertEquals("emilia_name_known", reveal.onFinishMemoryFlag)
   }
 
@@ -386,40 +398,144 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun cutsceneManager_drivesKonbiniIntroComicPanelsAndStoryBeats() {
-    val manager = CutsceneManager()
-    val intro = manager.start(CutsceneManager.buildIntroKonbiniCutscene())
-    assertTrue(manager.isActive())
-    assertEquals(4, intro.slides.size)
-    assertTrue(intro.slides[1].isComicPage)
-    assertEquals(3, intro.slides[1].comicPanels.size)
+  fun cutsceneManager_buildsInEngineSequencesAndCinematicDirectorLifecycleWorks() {
+    val konbiniMap = WorldMaps.getMap(MapId.KONBINI_STORE)
+    assertEquals(24, konbiniMap.width)
+    assertEquals(18, konbiniMap.height)
+    assertFalse("Konbini player spawn must be walkable", konbiniMap.isSolidAtWorld(238f, 286f))
+    assertFalse("Konbini automatic doorway must be walkable", konbiniMap.isSolidAtWorld(384f, 432f))
+    assertFalse("Konbini sidewalk must be walkable", konbiniMap.isSolidAtWorld(384f, 462f))
 
+    val director = CinematicDirector()
+    val player = PlayerRuntime(x = 512f, y = 448f)
+    val npcs = WorldMaps.initialNpcs(1, emptySet())
+    val enemies = WorldMaps.initialEnemies(1, emptySet())
+    var activeMapId = MapId.ROYAL_PLAZA
     var finishedId: String? = null
-    repeat(3) { manager.advance { finishedId = it.id } }
-    assertTrue(manager.isActive())
-    manager.advance { finishedId = it.id }
-    assertFalse(manager.isActive())
-    assertEquals("intro_konbini_isekai", finishedId)
+    val host = object : CinematicDirector.Host {
+      override val player: PlayerRuntime = player
+      override val npcs: List<NpcRuntime> = npcs
+      override val enemies: List<EnemyRuntime> = enemies
+      override var currentMapId: MapId
+        get() = activeMapId
+        set(value) { activeMapId = value }
+      override fun warpImmediate(mapId: MapId, x: Float, y: Float, facing: Direction8) {
+        activeMapId = mapId; player.x = x; player.y = y; player.facing = facing
+      }
+      override fun spawnVfx(kind: String, x: Float, y: Float, colorHex: Long, label: String, radius: Float, lifeSec: Float) = Unit
+      override fun playSfx(tag: String) = Unit
+      override fun playMusic(track: String) = Unit
+      override fun setEnvironmentWeather(weather: WeatherType) = Unit
+      override fun triggerScreenShake(intensity: Float, durationSec: Float) = Unit
+      override fun switchPlayerCharacter(charId: PlayableCharacterId) { player.activeCharacter = charId }
+      override fun onSequenceCompleted(sequence: CinematicSequence) { finishedId = sequence.id }
+    }
 
+    val intro = CutsceneManager.buildIntroKonbiniCutscene()
+    director.start(intro, host)
+    assertTrue(director.isActive)
+    assertEquals(MapId.KONBINI_STORE, activeMapId)
+    assertTrue("Intro should spawn temp clerk inside Konbini", director.tempActors.any { it.id == "konbini_clerk" })
+
+    // Speed toggle cycles 1x -> 2x -> 4x -> 1x
+    assertEquals(2, director.toggleSpeed())
+    assertEquals(4, director.toggleSpeed())
+    assertEquals(1, director.toggleSpeed())
+
+    // Skipping executes skipFinalSteps (warping to ROYAL_PLAZA) and cleans up all temp actors/camera state
+    director.skip()
+    assertFalse(director.isActive)
+    assertEquals("intro_konbini_isekai", finishedId)
+    assertEquals(MapId.ROYAL_PLAZA, activeMapId)
+    assertTrue(director.tempActors.isEmpty())
+    assertTrue(director.tempProps.isEmpty())
+    assertFalse(director.camera.active)
+
+    // Pre-reveal Emilia name check on alley rescue & manor arrival sequences
     val rescue = CutsceneManager.buildAlleyRescueCutscene(emiliaKnown = false)
-    assertEquals("SATELLA", rescue.slides.first().speaker)
-    assertEquals(2, rescue.slides.size)
-    assertEquals(CutsceneVisualKind.EMILIA_RESCUE, rescue.slides.first().visualKind)
+    val rescueDlgs = rescue.steps.filterIsInstance<CinematicStep.Dialogue>()
+    assertTrue(rescueDlgs.any { it.speaker == "SATELLA" })
 
     val thugs = CutsceneManager.buildThugsSurroundCutscene()
-    assertTrue(thugs.slides.isNotEmpty())
-    assertEquals(CutsceneVisualKind.THUGS_SURROUND, thugs.slides.first().visualKind)
+    assertTrue(thugs.steps.any { it is CinematicStep.SetMode && it.mode == CinematicMode.CHARACTER_FOCUS })
+    assertEquals("OPEN_ALLEY_NEGOTIATE", thugs.onFinishChainAction)
 
     val beaten = CutsceneManager.buildSubaruBeatenCutscene()
-    assertTrue(beaten.slides.isNotEmpty())
-    assertEquals(CutsceneVisualKind.SUBARU_BEATEN, beaten.slides.first().visualKind)
+    assertEquals("PLAY_EMILIA_RESCUE", beaten.onFinishChainAction)
 
     val lootApproach = CutsceneManager.buildLootHouseApproachCutscene(emiliaKnown = false)
-    assertTrue(lootApproach.slides.isNotEmpty())
-    assertEquals(CutsceneVisualKind.LOOT_HOUSE_APPROACH, lootApproach.slides.first().visualKind)
+    assertEquals("ENTER_LOOT_CELLAR", lootApproach.onFinishChainAction)
 
     val manor = CutsceneManager.buildManorArrivalCutscene()
-    assertEquals(2, manor.slides.first().comicPanels.size)
+    assertTrue(manor.steps.any { it is CinematicStep.FadeFromBlack })
+    assertTrue(manor.steps.any { it is CinematicStep.Dialogue })
+  }
+
+  @Test
+  fun cinematicDirector_runsParallelMovesCameraFocusAndSequentialDialogue() {
+    val player = PlayerRuntime(x = 200f, y = 200f)
+    val npcs = WorldMaps.initialNpcs(1, emptySet())
+    val enemies = WorldMaps.initialEnemies(1, emptySet())
+    var activeMapId = MapId.BACK_ALLEY
+    var completed = false
+    val vfxLog = mutableListOf<String>()
+    val director = CinematicDirector()
+    val host = object : CinematicDirector.Host {
+      override val player: PlayerRuntime = player
+      override val npcs: List<NpcRuntime> = npcs
+      override val enemies: List<EnemyRuntime> = enemies
+      override var currentMapId: MapId
+        get() = activeMapId
+        set(value) { activeMapId = value }
+      override fun warpImmediate(mapId: MapId, x: Float, y: Float, facing: Direction8) {
+        activeMapId = mapId; player.x = x; player.y = y
+      }
+      override fun spawnVfx(kind: String, x: Float, y: Float, colorHex: Long, label: String, radius: Float, lifeSec: Float) { vfxLog.add(kind) }
+      override fun playSfx(tag: String) = Unit
+      override fun playMusic(track: String) = Unit
+      override fun setEnvironmentWeather(weather: WeatherType) = Unit
+      override fun triggerScreenShake(intensity: Float, durationSec: Float) = Unit
+      override fun switchPlayerCharacter(charId: PlayableCharacterId) = Unit
+      override fun onSequenceCompleted(sequence: CinematicSequence) { completed = true }
+    }
+
+    val seq = CinematicSequence(
+      id = "unit_test_seq",
+      title = "Unit Test",
+      steps = listOf(
+        CinematicStep.SetMode(CinematicMode.CHARACTER_FOCUS),
+        CinematicStep.SpawnTempActor("ally_test", "EMILIA", 100f, 200f),
+        CinematicStep.Parallel(
+          listOf(
+            CinematicStep.MoveActor(CinematicActorRef.Player, 260f, 200f, speed = 120f),
+            CinematicStep.CameraFocus(CameraTarget.Actor(CinematicActorRef.Player), zoom = 1.3f, durationSec = 0.25f)
+          )
+        ),
+        CinematicStep.TriggerCombatAction(CinematicActorRef.Temp("ally_test"), CinematicActorRef.Player, vfxKind = "ice"),
+        CinematicStep.Dialogue("EMILIA", "Stay behind me!", speakerActor = CinematicActorRef.Temp("ally_test"), autoFaceTarget = CinematicActorRef.Player)
+      )
+    )
+    director.start(seq, host)
+    repeat(11) { director.tick(0.05f) }
+    assertTrue("Player should reach destination after parallel move", player.x >= 255f)
+    assertTrue("Camera zoom should smoothly ramp up", director.camera.zoomMultiplier > 1.15f)
+    assertTrue("Combat VFX should fire before dialogue", "ice" in vfxLog)
+    val uiMid = director.buildUiState()!!
+    assertTrue(uiMid.hasDialogue)
+    assertEquals(AnimState.TALK, director.tempActors.first().animState)
+
+    // Finish typewriter reveal and ensure speaker returns to IDLE while waiting for tap
+    repeat(10) { director.tick(0.05f) }
+    val uiReady = director.buildUiState()!!
+    assertTrue(uiReady.waitingForTap)
+    assertEquals(AnimState.IDLE, director.tempActors.first().animState)
+
+    // Since reveal is complete, advancing closes dialogue & finishes sequence
+    director.advance()
+    director.tick(0.02f)
+    assertTrue(completed)
+    assertFalse(director.isActive)
+    assertTrue(director.tempActors.isEmpty())
   }
 
   @Test
@@ -826,12 +942,12 @@ class ExampleUnitTest {
     // 4. All 4 exception cutscenes respect pre-reveal "Satella" naming and chain actions
     val alleyCs = CutsceneManager.buildAlleySoloMiracleCutscene(emiliaKnown = false)
     assertEquals("OPEN_ALLEY_SOLO_DIALOGUE", alleyCs.onFinishChainAction)
-    assertEquals("SATELLA", alleyCs.slides.last().speaker)
+    assertEquals("SATELLA", alleyCs.steps.filterIsInstance<CinematicStep.Dialogue>().last().speaker)
 
     val l1Cs = CutsceneManager.buildLoop1CellarMiracleCutscene(emiliaKnown = false)
     assertEquals("OPEN_LOOP1_ELSA_MIRACLE_DIALOGUE", l1Cs.onFinishChainAction)
-    assertEquals("SATELLA", l1Cs.slides.last().speaker)
-    assertTrue(l1Cs.slides.first().isComicPage && l1Cs.slides.first().comicPanels.size == 3)
+    assertEquals("SATELLA", l1Cs.steps.filterIsInstance<CinematicStep.Dialogue>().last().speaker)
+    assertTrue(l1Cs.steps.any { it is CinematicStep.TriggerCombatAction || it is CinematicStep.CameraFocus })
 
     val l2Cs = CutsceneManager.buildLoop2AmbushSurvivalCutscene(emiliaKnown = false)
     assertEquals("OPEN_LOOP2_ELSA_MIRACLE_DIALOGUE", l2Cs.onFinishChainAction)
@@ -940,23 +1056,26 @@ class ExampleUnitTest {
   @Test
   fun vol1Cutscenes_andArc1FinaleDialogue_coverRequestedCanonBeats() {
     val l1Tragedy = CutsceneManager.buildLoop1CellarTragedyCutscene(emiliaKnown = false)
-    assertTrue(l1Tragedy.slides.isNotEmpty() && l1Tragedy.slides.first().isComicPage)
+    assertTrue(l1Tragedy.steps.any { it is CinematicStep.TriggerCombatAction })
     assertEquals("OPEN_LOOP1_ROM_DILEMMA", l1Tragedy.onFinishChainAction)
-    assertTrue(l1Tragedy.slides.first().caption.contains("SATELLA"))
+    assertTrue(
+      l1Tragedy.steps.filterIsInstance<CinematicStep.Dialogue>()
+        .any { it.text.contains("Satella", ignoreCase = true) }
+    )
 
     val l2Wake = CutsceneManager.buildLoop2AwakeningCutscene()
     assertEquals("loop2_awakening_seen", l2Wake.onFinishWorldFlag)
 
     val l2Bid = CutsceneManager.buildLoop2BiddingWarCutscene()
     assertEquals("OPEN_LOOP2_AMBUSH_DILEMMA", l2Bid.onFinishChainAction)
-    assertTrue(l2Bid.slides.first().comicPanels.size == 3)
+    assertTrue(l2Bid.steps.filterIsInstance<CinematicStep.Dialogue>().size >= 3)
 
     val l3Wake = CutsceneManager.buildLoop3AwakeningCutscene()
     assertEquals("loop3_awakening_seen", l3Wake.onFinishWorldFlag)
 
     val l3Taboo = CutsceneManager.buildLoop3SatellaTabooCutscene(emiliaKnown = false)
     assertEquals("loop3_taboo_cutscene_seen", l3Taboo.onFinishWorldFlag)
-    assertEquals("SATELLA", l3Taboo.slides.last().speaker)
+    assertEquals("SATELLA", l3Taboo.steps.filterIsInstance<CinematicStep.Dialogue>().last().speaker)
 
     val l3Chips = CutsceneManager.buildLoop3ChipsRealizationCutscene()
     assertEquals("OPEN_LOOP3_ALLEY_DILEMMA", l3Chips.onFinishChainAction)
@@ -973,12 +1092,11 @@ class ExampleUnitTest {
 
     val ch5Puck = CutsceneManager.buildChapter5PuckBlockCutscene(emiliaKnown = false)
     assertEquals("OPEN_ELSA_LOOP4_INTRO", ch5Puck.onFinishChainAction)
-    assertEquals("SATELLA", ch5Puck.slides.first().speaker)
+    assertEquals("SATELLA", ch5Puck.steps.filterIsInstance<CinematicStep.Dialogue>().first().speaker)
 
     val reinhardSaves = CutsceneManager.buildReinhardSavesTheDayCutscene(emiliaKnown = false)
-    assertEquals(4, reinhardSaves.slides.size)
     assertEquals("OPEN_ARC1_FINALE_DIALOGUE", reinhardSaves.onFinishChainAction)
-    val saveText = reinhardSaves.slides.joinToString(" ") { it.title + " " + it.caption }
+    val saveText = reinhardSaves.steps.filterIsInstance<CinematicStep.Dialogue>().joinToString(" ") { it.speaker + " " + it.text }
     assertTrue(saveText.contains("Felt", ignoreCase = true))
     assertTrue(saveText.contains("retreat", ignoreCase = true))
 
@@ -990,9 +1108,9 @@ class ExampleUnitTest {
     assertTrue(finaleText.contains("unequal compensation"))
 
     val moonEpilogue = CutsceneManager.buildMoonIsWatchingEpilogueCutscene()
-    assertEquals(4, moonEpilogue.slides.size)
     assertEquals("emilia_name_known", moonEpilogue.onFinishMemoryFlag)
-    val moonText = moonEpilogue.slides.joinToString(" ") { it.caption }
+    assertTrue(moonEpilogue.steps.any { it is CinematicStep.SetEnvironment && it.moonlightBeam == true })
+    val moonText = moonEpilogue.steps.filterIsInstance<CinematicStep.Dialogue>().joinToString(" ") { it.text }
     assertTrue(moonText.contains("Royal Selection"))
     assertTrue(moonText.contains("taking care of Subaru"))
     assertTrue(moonText.contains("This may be the last time I can look up at the moon and feel at ease"))
@@ -1061,6 +1179,112 @@ class ExampleUnitTest {
     assertEquals(2, NarrativeDatabase.resolveObjectiveAndWaypoint(4, MapId.ROSWALL_COURTYARD, setOf("met_rem_act2"), act2Mem, props = props).step)
     assertEquals(3, NarrativeDatabase.resolveObjectiveAndWaypoint(4, MapId.ROSWALL_COURTYARD, setOf("met_rem_act2", "met_ram_act2"), act2Mem, props = props).step)
     assertEquals(4, NarrativeDatabase.resolveObjectiveAndWaypoint(4, MapId.ROSWALL_COURTYARD, setOf("met_rem_act2", "met_ram_act2", "met_beatrice_act2"), act2Mem, props = props).step)
+  }
+
+  @Test
+  fun all23Cutscenes_completeWithoutFreezes_andLawsonKonbiniSpritesResolveCleanly() {
+    // 1. Konbini store layout, staff roles, and automatic sliding door exist
+    val cashierSpec = HdPixelCharacterSprites.specFor("KONBINI_CASHIER")
+    val staffSpec = HdPixelCharacterSprites.specFor("KONBINI_STAFF")
+    assertEquals(HdPixelCharacterSprites.RoleKind.KONBINI_CASHIER, cashierSpec.role)
+    assertEquals(HdPixelCharacterSprites.RoleKind.KONBINI_STAFF, staffSpec.role)
+
+    val konbiniProps = WorldMaps.initialProps().filter { it.mapId == MapId.KONBINI_STORE }
+    assertTrue(konbiniProps.any { it.type == PropType.KONBINI_SLIDING_DOOR })
+    assertTrue(konbiniProps.any { it.type == PropType.KONBINI_COUNTER })
+    assertTrue(konbiniProps.any { it.type == PropType.KONBINI_FRIDGE })
+    assertTrue(konbiniProps.any { it.type == PropType.KONBINI_FREEZER })
+    assertTrue(konbiniProps.any { it.type == PropType.KONBINI_MAGAZINE_RACK })
+    assertTrue(konbiniProps.any { it.type == PropType.KONBINI_COFFEE_TRASH })
+    assertTrue(konbiniProps.any { it.type == PropType.KONBINI_EAT_IN })
+    assertTrue(konbiniProps.count { it.type == PropType.KONBINI_SHELF } >= 3)
+
+    // 2. CopyOnWriteArrayList CombatEffect removal safety (root cause of prior freezes)
+    val effects = java.util.concurrent.CopyOnWriteArrayList<CombatEffect>()
+    effects.add(CombatEffect(id = 1L, kind = "spark", x = 100f, y = 100f, life = 0.05f, maxLife = 0.05f))
+    for (ef in effects) {
+      ef.life -= 0.1f
+    }
+    if (effects.any { it.life <= 0f }) {
+      effects.removeAll { it.life <= 0f }
+    }
+    assertTrue(effects.isEmpty())
+
+    // 3. Play every single cutscene end-to-end via CinematicDirector ticks + dialogue advances
+    val sequences = listOf(
+      CutsceneManager.buildIntroKonbiniCutscene(),
+      CutsceneManager.buildThugsSurroundCutscene(),
+      CutsceneManager.buildSubaruBeatenCutscene(),
+      CutsceneManager.buildAlleyRescueCutscene(false),
+      CutsceneManager.buildLootHouseApproachCutscene(false),
+      CutsceneManager.buildManorArrivalCutscene(),
+      CutsceneManager.buildNameRevealCutscene(),
+      CutsceneManager.buildAlleySoloMiracleCutscene(false),
+      CutsceneManager.buildLoop1CellarMiracleCutscene(false),
+      CutsceneManager.buildLoop2AmbushSurvivalCutscene(false),
+      CutsceneManager.buildElsaSoloNoReinhardCutscene(true),
+      CutsceneManager.buildLoop1CellarTragedyCutscene(false),
+      CutsceneManager.buildLoop2AwakeningCutscene(),
+      CutsceneManager.buildLoop2BiddingWarCutscene(),
+      CutsceneManager.buildLoop3AwakeningCutscene(),
+      CutsceneManager.buildLoop3SatellaTabooCutscene(false),
+      CutsceneManager.buildLoop3ChipsRealizationCutscene(),
+      CutsceneManager.buildLoop4AwakeningCutscene(),
+      CutsceneManager.buildLoop4ReinhardAlleyCutscene(),
+      CutsceneManager.buildLoop4ElsaSlumsNearMissCutscene(),
+      CutsceneManager.buildChapter5PuckBlockCutscene(false),
+      CutsceneManager.buildReinhardSavesTheDayCutscene(false),
+      CutsceneManager.buildMoonIsWatchingEpilogueCutscene()
+    )
+    assertEquals(23, sequences.size)
+
+    for (seq in sequences) {
+      val director = CinematicDirector()
+      val player = PlayerRuntime(x = 520f, y = 288f)
+      val npcs = WorldMaps.initialNpcs(4, emptySet())
+      val enemies = WorldMaps.initialEnemies(4, emptySet())
+      var currentMap = when {
+        seq.id.contains("alley") || seq.id.contains("thugs") || seq.id.contains("beaten") || seq.id.contains("reinhard_alley") || seq.id.contains("chips") -> MapId.BACK_ALLEY
+        seq.id.contains("nearmiss") || seq.id.contains("loot_house_approach") -> MapId.SLUMS_DISTRICT
+        seq.id.contains("cellar") || seq.id.contains("bidding") || seq.id.contains("ambush") || seq.id.contains("puck_block") || seq.id.contains("reinhard_saves") || seq.id.contains("epilogue") || seq.id.contains("solo_miracle") -> MapId.LOOT_CELLAR
+        seq.id.contains("manor") -> MapId.ROSWALL_COURTYARD
+        else -> MapId.ROYAL_PLAZA
+      }
+      var completed = false
+      val host = object : CinematicDirector.Host {
+        override val player: PlayerRuntime = player
+        override val npcs: List<NpcRuntime> = npcs
+        override val enemies: List<EnemyRuntime> = enemies
+        override var currentMapId: MapId
+          get() = currentMap
+          set(value) { currentMap = value }
+        override fun warpImmediate(mapId: MapId, x: Float, y: Float, facing: Direction8) {
+          currentMap = mapId; player.x = x; player.y = y; player.facing = facing
+        }
+        override fun spawnVfx(kind: String, x: Float, y: Float, colorHex: Long, label: String, radius: Float, lifeSec: Float) = Unit
+        override fun playSfx(tag: String) = Unit
+        override fun playMusic(track: String) = Unit
+        override fun setEnvironmentWeather(weather: WeatherType) = Unit
+        override fun triggerScreenShake(intensity: Float, durationSec: Float) = Unit
+        override fun switchPlayerCharacter(charId: PlayableCharacterId) { player.activeCharacter = charId }
+        override fun onSequenceCompleted(sequence: CinematicSequence) { completed = true }
+      }
+
+      director.start(seq, host)
+      var safetyTicks = 0
+      while (director.isActive && safetyTicks < 1800) {
+        safetyTicks++
+        director.tick(0.05f)
+        val ui = director.buildUiState()
+        if (ui != null && ui.hasDialogue) {
+          director.advance()
+        }
+      }
+      assertTrue("Cutscene ${seq.id} hung or failed to finish within 90s simulated time", completed && !director.isActive)
+      assertTrue("Cutscene ${seq.id} leaked tempActors", director.tempActors.isEmpty())
+      assertTrue("Cutscene ${seq.id} leaked tempProps", director.tempProps.isEmpty())
+      assertFalse("Cutscene ${seq.id} left camera locked", director.camera.active)
+    }
   }
 }
 
